@@ -1,6 +1,6 @@
 # Fix rhythm from recording
 
-Tabs imported from Ultimate Guitar text have no real rhythm. The spacing between notes is just how someone typed them. Claude writes riffs on a strict grid (one tab character per 16th note, exact chord widths), but where each note sits inside a bar is still a guess. One bar might start a step late, and another might stagger because the dashes were uneven.
+Tabs imported from Ultimate Guitar text have no real rhythm. The spacing between notes is just how someone typed them. Claude writes each note with a 16th-note slot, but where each note sits inside a bar is still a guess. One bar might start a step late, and another might stagger because the dashes were uneven.
 
 "Fix rhythm from recording" uses the record to correct that. It's free and runs on your computer. It needs an accepted [Auto-sync](autosync.md), because the sync is how the app knows where each bar is in the record. It reuses the audio Auto-sync downloaded.
 
@@ -8,9 +8,9 @@ The app:
 
 1. splits the guitar out of the record with Demucs `htdemucs_6s`, which has a guitar stem (it falls back to everything but the vocals if the six-part split fails),
 2. finds where each note starts in the guitar stem with librosa, plus how strong each start is and which pitches it adds, and finds the beat grid in the full mix,
-3. fits each bar's notes to those note starts and writes the riffs back on the strict grid.
+3. fits each bar's notes to those note starts and writes the new slots into the riffs' notes.
 
-You check a report of every bar and accept it or throw it away. Accepting backs up `song.json` and then saves the new one. Frets, chords, slot counts, row widths and lyric lines stay the same, so the song still passes the strict import checks. Only where each note sits inside its bar changes.
+You check a report of every bar and accept it or throw it away. Accepting backs up `song.json` and then saves the new one. Frets, chords, riff lengths and lyric lines stay the same, so the song still passes the strict import checks. Only where each note sits inside its bar changes.
 
 ## Using it
 
@@ -21,8 +21,9 @@ The steps show live: Separating the guitar, Finding the notes, Fitting the bars.
 The report starts with a summary such as "Moved notes in 18 of 40 bars, across 5 riffs. 14 bars were left as written. Check them by ear." Below it, each riff shows a small card per bar: the chord, two rows of 16 dots (where the notes are now, and where the record plays them), and how many of the bar's notes were heard. Bars that change are highlighted. Bars left alone are amber, with the reason:
 
 - too few of the notes were heard (under 60% across all the times the riff is played),
-- the bar wasn't found in the record,
-- the record's timing would put two notes on one string in neighbouring 16ths. The tab format reads two digits side by side as one two-digit fret, so it can't show that. The dots show what the record suggested.
+- the bar wasn't found in the record.
+
+Results made before song format version 2 can also show a third reason: the record's timing would have put two notes on one string in neighbouring 16ths, which v1 tab text couldn't hold. Notes are data now, so a new fit always writes what the record suggests, including a bar's first note moving onto the downbeat right before another note on the same string.
 
 **Accept** saves the song and reloads the page. **Discard** forgets the result. **Undo last fix** puts the newest backup back. Each undo removes the backup it restored, so pressing it again goes one more version back.
 
@@ -38,7 +39,7 @@ The fit lives in `src/lib/rhythm/fit.ts` and has no I/O, so it is unit-tested wi
 6. **Across passes.** Riffs repeat, so each event takes the median slot over all the passes (with two passes, the one nearer the tab). One sloppy pass gets outvoted. Unmatched events are placed between their neighbours in proportion to where the tab has them, and the order is kept.
 7. **Confidence.** A bar's confidence is the share of its events matched over all passes. Only bars at 60% or more change. The others are left as written and flagged.
 
-`src/lib/rhythm/rewrite.ts` then writes the notes at their new slots. A riff already on the strict grid keeps its row length, chord columns and any other characters. It reads each riff back with `parseRiff` and checks every note landed on its slot with the same frets. When a bar can't be written as a whole, it moves the notes one at a time and keeps each move that still reads back correctly.
+`src/lib/rhythm/rewrite.ts` then moves each event's notes to its new slot (`placeNotes()`). Frets, strings, slides, chords and the riff's length are untouched. Every changed bar is written as fitted. The only check is that the slots still increase and stay inside the riff, and the fit already guarantees both.
 
 ### Limits
 
@@ -51,7 +52,7 @@ The fit lives in `src/lib/rhythm/fit.ts` and has no I/O, so it is unit-tested wi
 ```
 tools/audio/onsets.py            separate: Demucs guitar stem; detect: librosa note starts, chroma, beats
 src/lib/rhythm/fit.ts            the fit (pure)
-src/lib/rhythm/rewrite.ts        writes riffs on the strict grid, builds the report (pure)
+src/lib/rhythm/rewrite.ts        moves the riffs' notes to the fitted slots, builds the report (pure)
 src/lib/rhythm/onsets.ts         runs onsets.py, parses its output
 src/lib/rhythm/run.ts            the pipeline, the result waiting for review, finding the record
 src/lib/rhythm/jobs.ts           in-memory job registry

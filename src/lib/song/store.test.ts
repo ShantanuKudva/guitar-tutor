@@ -76,8 +76,8 @@ describe("store", () => {
 
   it("refuses to save an invalid song", async () => {
     const bad = structuredClone(song);
-    bad.riffs[0].slots = [16, 8, 8, 16, 15];
-    await expect(saveSong("bad", bad)).rejects.toThrow(/riffs\[0\]\.slots/);
+    bad.riffs[0].length = 63;
+    await expect(saveSong("bad", bad)).rejects.toThrow(/riffs\[0\]\.length/);
   });
 
   it("reports an invalid song.json as an error entry", async () => {

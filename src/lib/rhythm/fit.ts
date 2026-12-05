@@ -87,7 +87,7 @@ const median = (v: number[]) => {
 
 /** Absolute slot where each arrangement pass starts, plus the song's total as the last entry. */
 export function passStarts(song: Song): number[] {
-  const total = (id: string) => song.riffs.find((r) => r.id === id)?.slots.reduce((a, b) => a + b, 0) ?? 0;
+  const total = (id: string) => song.riffs.find((r) => r.id === id)?.length ?? 0;
   const out = [0];
   for (const a of song.arrangement) out.push(out[out.length - 1] + total(a.riffId));
   return out;

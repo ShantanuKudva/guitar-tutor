@@ -43,8 +43,8 @@ const seedPath = path.join(process.cwd(), "seed/songs/capo-study-no-1/song.json"
 const loadSeed = async () => JSON.parse(await fs.readFile(seedPath, "utf8"));
 
 function brokenSong(seed: Record<string, unknown>) {
-  const s = structuredClone(seed) as { riffs: { slots: number[]; chords: { name: string }[] }[] };
-  s.riffs[0].slots = [16, 8, 8, 16, 8, 10]; // 66: not a multiple of 4
+  const s = structuredClone(seed) as { riffs: { length: number; chords: { name: string }[] }[] };
+  s.riffs[0].length = 66; // not a multiple of 4
   s.riffs[0].chords[1].name = "Fmaj9"; // not defined in chords
   return s;
 }
@@ -81,6 +81,36 @@ describe("save_song handler", () => {
     expect(state.song).toBeDefined();
   });
 
+  it("accepts riffs with notes in any order (sorts them) and without formatVersion", async () => {
+    const seed = await loadSeed();
+    delete seed.formatVersion;
+    seed.riffs[0].notes.reverse();
+    const { handler, state } = createSaveSongHandler(async () => {});
+    const r = await handler({ song: seed });
+    expect(r.content[0].text).toBe("saved");
+    expect(state.song?.formatVersion).toBe(2);
+    const slots = state.song!.riffs[0].notes.map((n) => n.slot);
+    expect(slots).toEqual([...slots].sort((a, b) => a - b));
+  });
+
+  it("still accepts a song written the v1 way (tab rows), migrating it to notes", async () => {
+    const v1 = JSON.parse(await fs.readFile(path.join(process.cwd(), "src/lib/song/__fixtures__/seed-v1.json"), "utf8"));
+    const { handler, state } = createSaveSongHandler(async () => {});
+    const r = await handler({ song: v1 });
+    expect(r.content[0].text).toBe("saved");
+    expect(state.song?.riffs[0]).not.toHaveProperty("rows");
+    expect(state.song?.riffs[0].notes.length).toBeGreaterThan(0);
+  });
+
+  it("rejects two notes on one string at the same slot", async () => {
+    const seed = await loadSeed();
+    seed.riffs[2].notes.push({ ...seed.riffs[2].notes[0], fret: 7 });
+    const { handler } = createSaveSongHandler(async () => {});
+    const r = await handler({ song: seed });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/two notes on string \d at slot 0/);
+  });
+
   it("rejects a broken song with readable errors and counts attempts", async () => {
     const onValid = vi.fn(async () => {});
     const { handler, state } = createSaveSongHandler(onValid);
@@ -88,7 +118,7 @@ describe("save_song handler", () => {
     const r = await handler({ song: bad });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain('riffs[0].chords[1].name: chord "Fmaj9" is not defined in chords');
-    expect(r.content[0].text).toContain("riffs[0].slots: chord slots add up to 66, expected a multiple of 4");
+    expect(r.content[0].text).toContain("riffs[0].length: length 66 is not a multiple of 4; a riff ends on a beat (a 4/4 bar is 16 slots)");
     expect(r.content[0].text).toContain("2 attempts left");
     const n = (validateSong(bad, { strict: true }) as { errors: string[] }).errors.length;
     expect(n).toBeGreaterThanOrEqual(2);

@@ -12,8 +12,8 @@ import {
   nameChord,
   playOrder,
   ScoreImportError,
+  riffNotes,
   scoreToSong,
-  writeRows,
 } from "./guitarpro";
 import { BAR_AM, BAR_C, BAR_F, BAR_G, buildMusicXml, bytes, testTune, type XMeasure } from "./__fixtures__/musicxml";
 
@@ -101,65 +101,57 @@ describe("helpers", () => {
   });
 });
 
-describe("writeRows", () => {
-  it("writes one character per slot with a lead-in and closing bar", () => {
-    const { rows, dropped } = writeRows([{ slot: 0, row: 5, fret: 3, slide: false }, { slot: 4, row: 0, fret: 0, slide: false }], 8);
-    expect(dropped).toBe(0);
-    expect(rows[0]).toBe("------0---|");
-    expect(rows[5]).toBe("--3-------|");
-  });
-
-  it("lets a two-digit fret take two characters and parses back to the right slots", () => {
-    const { rows } = writeRows(
-      [
-        { slot: 0, row: 0, fret: 12, slide: false },
-        { slot: 1, row: 1, fret: 10, slide: false },
-        { slot: 3, row: 0, fret: 7, slide: false },
-      ],
-      4,
-    );
-    expect(rows[0]).toBe("--12-7|");
-    expect(rows[1]).toBe("---10-|");
-    const parsed = parseRiff({ id: "x", name: "x", rows, chords: [{ name: "A", col: 2 }], slots: [4] });
-    expect(parsed.events.map((e) => [e.slot, e.notes.map((n) => `${n.s}:${n.f}`).join(",")])).toEqual([
-      [0, "0:12"],
-      [1, "1:10"],
-      [3, "0:7"],
+describe("riffNotes", () => {
+  it("writes each note as data, sorted by slot then string", () => {
+    expect(riffNotes([{ slot: 4, row: 0, fret: 0, slide: false }, { slot: 0, row: 5, fret: 3, slide: false }], 8)).toEqual([
+      { slot: 0, string: 5, fret: 3 },
+      { slot: 4, string: 0, fret: 0 },
     ]);
   });
 
-  it("allows a two-digit fret on the last slot", () => {
-    const { rows } = writeRows([{ slot: 3, row: 0, fret: 15, slide: false }], 4);
-    expect(rows[0]).toBe("-----15");
-    expect(rows[1]).toBe("------|");
-  });
-
-  it("starts a fret right after a two-digit fret, and drops notes that can't be written", () => {
-    const { rows, dropped } = writeRows(
+  it("keeps every note on one string in neighbouring 16ths, two-digit frets included", () => {
+    const notes = riffNotes(
       [
         { slot: 0, row: 0, fret: 12, slide: false },
-        { slot: 1, row: 0, fret: 9, slide: false }, // would land on the "2" of 12
-        { slot: 2, row: 0, fret: 15, slide: false }, // "1215" reads as 12 then 15
+        { slot: 1, row: 0, fret: 9, slide: false }, // v1 rows: on the "2" of 12, dropped
+        { slot: 2, row: 0, fret: 15, slide: false },
         { slot: 5, row: 0, fret: 3, slide: false },
-        { slot: 6, row: 0, fret: 2, slide: false }, // adjacent 16ths after a one-digit fret: "32" would read as 32
+        { slot: 6, row: 0, fret: 2, slide: false }, // v1 rows: "32" read as fret 32, dropped
+        { slot: 7, row: 0, fret: 15, slide: false }, // a two-digit fret on the last slot
       ],
       8,
     );
-    expect(dropped).toBe(2);
-    expect(rows[0]).toBe("--1215-3--|");
-    const parsed = parseRiff({ id: "x", name: "x", rows, chords: [{ name: "A", col: 2 }], slots: [8] });
-    expect(parsed.events.map((e) => [e.slot, e.notes[0].f])).toEqual([
+    expect(notes.map((n) => [n.slot, n.fret])).toEqual([
       [0, 12],
+      [1, 9],
       [2, 15],
       [5, 3],
+      [6, 2],
+      [7, 15],
     ]);
   });
 
-  it("writes a slide marker before the target fret", () => {
-    const { rows } = writeRows([{ slot: 0, row: 0, fret: 3, slide: false }, { slot: 2, row: 0, fret: 5, slide: true }], 4);
-    expect(rows[0]).toBe("--3/5-|");
-    const parsed = parseRiff({ id: "x", name: "x", rows, chords: [{ name: "G", col: 2 }], slots: [4] });
-    expect(parsed.events[1].notes[0]).toMatchObject({ f: 5, slide: true, from: 3 });
+  it("starts a slide from the last fret on that string", () => {
+    expect(riffNotes([{ slot: 0, row: 0, fret: 3, slide: false }, { slot: 2, row: 0, fret: 5, slide: true }, { slot: 3, row: 1, fret: 2, slide: true }], 4)).toEqual([
+      { slot: 0, string: 0, fret: 3 },
+      { slot: 2, string: 0, fret: 5, slide: { from: 3 } },
+      { slot: 3, string: 1, fret: 2, slide: { from: 0 } },
+    ]);
+  });
+});
+
+describe("scoreToSong with same-string notes in neighbouring 16ths", () => {
+  it("imports every note and warns about none being left out", () => {
+    const run: XMeasure = {
+      notes: [1, 3, 12, 10, 12, 10, 8, 10, 1, 3, 1, 0, 3, 1, 0, 1].map((fret) => ({ s: 0, fret, dur: 3, type: "16th" as const })),
+    };
+    const { song, warnings } = convert(buildMusicXml({ title: "Run", tempo: 90, parts: [{ name: "Guitar", measures: [run] }] }));
+    const r = validateSong(song, { strict: true });
+    expect(r.ok ? [] : r.errors).toEqual([]);
+    expect(song.riffs[0].notes.map((n) => [n.slot, n.string, n.fret])).toEqual(
+      [1, 3, 12, 10, 12, 10, 8, 10, 1, 3, 1, 0, 3, 1, 0, 1].map((fret, slot) => [slot, 0, fret]),
+    );
+    expect(warnings.some((w) => /left out|too close/.test(w))).toBe(false);
   });
 });
 
@@ -198,12 +190,12 @@ describe("scoreToSong on an original MusicXML tune", () => {
 
   it("names the chords per bar and builds their shapes", () => {
     expect(riff.chords).toEqual([
-      { name: "Am", col: 2 },
-      { name: "F", col: 18 },
-      { name: "G", col: 34 },
-      { name: "C", col: 50 },
+      { name: "Am", slot: 0 },
+      { name: "F", slot: 16 },
+      { name: "G", slot: 32 },
+      { name: "C", slot: 48 },
     ]);
-    expect(riff.slots).toEqual([16, 16, 16, 16]);
+    expect(riff.length).toBe(64);
     expect(song.chords.Am.frets).toEqual([0, 1, 2, 2, 0, null]);
     expect(song.chords.C.frets).toEqual([0, 1, 0, 2, 3, null]);
     expect(riff.name).toBe("Verse · Am F G C");
@@ -320,7 +312,7 @@ describe("scoreToSong edge cases", () => {
     const { song, warnings } = convert(xml);
     const r = validateSong(song, { strict: true });
     expect(r.ok ? [] : r.errors).toEqual([]);
-    expect(song.riffs[0].slots.reduce((a, b) => a + b, 0)).toBe(48); // 12 + 12 + 12 + 10 → padded to 48
+    expect(song.riffs[0].length).toBe(48); // 12 + 12 + 12 + 10 → padded to 48
     expect(warnings.some((w) => w.includes("rests were added"))).toBe(true);
   });
 
@@ -336,10 +328,10 @@ describe("scoreToSong edge cases", () => {
     expect(r.ok ? [] : r.errors).toEqual([]);
     // Am at slot 0, C at slot 8; bar 2 has no symbol, so C carries on
     expect(song.riffs[0].chords).toEqual([
-      { name: "Am", col: 2 },
-      { name: "C", col: 10 },
+      { name: "Am", slot: 0 },
+      { name: "C", slot: 8 },
     ]);
-    expect(song.riffs[0].slots).toEqual([8, 24]);
+    expect(song.riffs[0].length).toBe(32);
     expect(song.chords.Am).toEqual({ frets: [0, 1, 2, 2, 0, null], fingers: [0, 0, 0, 0, 0, 0] });
     expect(warnings.some((w) => w.startsWith("Chord names were worked out"))).toBe(false);
     expect(warnings.some((w) => w.startsWith("Chord shapes were built"))).toBe(true); // C had no diagram

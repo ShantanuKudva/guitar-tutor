@@ -1,6 +1,6 @@
-// Pure: writes fitted note steps back into a song's riff rows on the strict grid (one tab character per
-// 16th note), and builds the report the review screen shows. See docs/rhythm.md.
-import { parseRiff, type ParsedRiff } from "@/lib/music/tab";
+// Pure: writes fitted note steps back into a song's riff notes, and builds the report the review screen
+// shows. See docs/rhythm.md.
+import { parseRiff } from "@/lib/music/tab";
 import type { Riff, Song } from "@/lib/song/schema";
 import type { BarFit, FitResult, RiffFit } from "./fit";
 
@@ -12,9 +12,9 @@ export type ReportBar = {
   confidence: number;
   changed: boolean;
   flagged: boolean;
-  /** Why a flagged bar was left alone. */
+  /** Why a flagged bar was left alone. ("no_room" only appears in results made before format v2.) */
   reason?: "few_notes" | "not_in_record" | "no_room";
-  /** For "no_room": the steps the record suggested, which couldn't be written on the grid. */
+  /** For "no_room" (pre-v2 results): the steps the record suggested. */
   wanted?: number[];
 };
 
@@ -23,105 +23,41 @@ export type RhythmReport = {
   summary: { bars: number; changed: number; flagged: number; riffsChanged: number; text: string };
 };
 
-const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch <= "9";
-
-/** True when every chord sits at first chord col + its start slot: the riff is already on the strict grid. */
-function onGrid(p: ParsedRiff): boolean {
-  const offset = p.riff.chords[0]?.col ?? 0;
-  const ok = p.segments.every((s) => s.col === offset + s.startSlot);
-  return ok && p.width - 1 >= offset + p.total && p.events.every((e) => e.col === offset + e.slot);
-}
-
 /**
- * The riff with each event moved to `slots` (riff slots, one per parseRiff event), frets unchanged.
- * Rows keep their length and chord columns when the riff is already on the strict grid; otherwise they
- * are laid out on it. Returns null when the notes don't fit (e.g. a two-digit fret runs into the next
- * note) or the result wouldn't read back the same.
+ * The riff with each event moved to `slots` (riff slots, one per parseRiff event, in order), frets unchanged.
+ * Notes are data, so any placement can be written: neighbouring 16ths on one string are fine. Returns null
+ * only when the slots are unusable: the wrong count, not strictly increasing, or outside the riff.
  */
 export function placeNotes(riff: Riff, slots: number[]): Riff | null {
   const p = parseRiff(riff);
   if (slots.length !== p.events.length) return null;
-  const offset = riff.chords[0]?.col ?? 0;
-  const strict = onGrid(p);
-  const width = strict ? p.width : offset + p.total + 1;
-  const rows: string[][] = riff.rows.map((row) =>
-    strict ? [...row].map((ch) => (isDigit(ch) || ch === "/" ? "-" : ch)) : [..."-".repeat(width - 1), "|"],
-  );
-  const used = rows.map(() => new Array<boolean>(width).fill(false));
-  const put = (s: number, col: number, ch: string) => {
-    if (col < 0 || col >= width - (strict ? 0 : 1) || used[s][col]) return false;
-    rows[s][col] = ch;
-    used[s][col] = true;
-    return true;
-  };
-  for (let i = 0; i < p.events.length; i++) {
-    const col = offset + slots[i];
-    for (const n of p.events[i].notes) {
-      if (n.slide && !put(n.s, col - 1, "/")) return null;
-      const text = String(n.f);
-      for (let k = 0; k < text.length; k++) if (!put(n.s, col + k, text[k])) return null;
-    }
+  for (let i = 0; i < slots.length; i++) {
+    if (!Number.isInteger(slots[i]) || slots[i] < 0 || slots[i] >= riff.length) return null;
+    if (i > 0 && slots[i] <= slots[i - 1]) return null;
   }
-  const out: Riff = {
-    ...riff,
-    rows: rows.map((r) => r.join("")),
-    chords: strict ? riff.chords : riff.chords.map((c, k) => ({ ...c, col: offset + p.segments[k].startSlot })),
-  };
-  // read it back: same notes, at the wanted slots
-  const q = parseRiff(out);
-  if (q.events.length !== p.events.length) return null;
-  const same = q.events.every((e, i) => {
-    const want = p.events[i];
-    if (e.slot !== slots[i] || e.notes.length !== want.notes.length) return false;
-    const key = (n: { s: number; f: number; slide: boolean }) => `${n.s}:${n.f}:${n.slide}`;
-    const a = e.notes.map(key).sort();
-    const b = want.notes.map(key).sort();
-    return a.every((x, k) => x === b[k]);
-  });
-  return same ? out : null;
+  const to = new Map(p.events.map((e, i) => [e.slot, slots[i]]));
+  const notes = riff.notes
+    .map((n) => ({ ...n, slot: to.get(n.slot) ?? n.slot }))
+    .sort((a, b) => a.slot - b.slot || a.string - b.string);
+  return { ...riff, notes };
 }
 
-/** Applies a riff's fitted bars one at a time, keeping each only if the riff can still be written. */
+/** Applies a riff's fitted bars: every changed bar's notes move to the steps the record has them on. */
 function applyRiff(riff: Riff, fit: RiffFit): { riff: Riff; bars: ReportBar[] } {
   const p = parseRiff(riff);
   const slots = p.events.map((e) => e.slot);
-  let current = riff;
   const bars: ReportBar[] = fit.bars.map((b: BarFit) => {
     const base: ReportBar = { bar: b.bar, chord: b.chord, before: b.before, after: b.after, confidence: b.confidence, changed: b.changed, flagged: b.flagged };
     if (b.flagged) return { ...base, reason: b.passes ? "few_notes" : "not_in_record" };
     if (!b.changed) return base;
     const idx = p.events.flatMap((e, i) => (e.slot >= b.startSlot && e.slot < b.startSlot + b.length ? [i] : []));
-    const trial = [...slots];
-    idx.forEach((ev, k) => (trial[ev] = b.startSlot + b.after[k]));
-    let placed = placeNotes(riff, trial);
-    if (placed) {
-      trial.forEach((s, i) => (slots[i] = s));
-      current = placed;
-      return base;
-    }
-    // Two notes on one string in neighbouring 16ths would read as a two-digit fret. Move the notes one
-    // at a time instead, keeping each move that can still be written.
-    const got = [...b.before];
-    const order = idx.map((_, k) => k);
-    for (let round = 0; round < 4; round++) {
-      // alternate directions so a note can move once its neighbour has made room
-      for (const k of round % 2 ? [...order].reverse() : order) {
-        const want = b.after[k];
-        if (want === got[k] || (k > 0 && want <= got[k - 1]) || (k < got.length - 1 && want >= got[k + 1])) continue;
-        const t = [...slots];
-        t[idx[k]] = b.startSlot + want;
-        const ok = placeNotes(riff, t);
-        if (!ok) continue;
-        slots[idx[k]] = t[idx[k]];
-        got[k] = want;
-        placed = ok;
-      }
-    }
-    if (!placed) return { ...base, after: b.before, changed: false, flagged: true, reason: "no_room", wanted: b.after };
-    current = placed;
-    return { ...base, after: got, changed: got.some((s, k) => s !== b.before[k]) };
+    idx.forEach((ev, k) => (slots[ev] = b.startSlot + b.after[k]));
+    return base;
   });
-  return { riff: current, bars };
+  const placed = placeNotes(riff, slots);
+  // fit.ts keeps each bar's steps strictly increasing inside the bar, so this only fails on a broken fit
+  if (!placed) return { riff, bars: bars.map((b) => (b.changed ? { ...b, after: b.before, changed: false } : b)) };
+  return { riff: placed, bars };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -134,7 +70,7 @@ export function summaryText(changed: number, bars: number, riffsChanged: number,
   return head + tail;
 }
 
-/** A copy of the song with each riff's fitted bars written in, and the report. Chords, slots and frets stay the same. */
+/** A copy of the song with each riff's fitted bars written in, and the report. Chords, lengths and frets stay the same. */
 export function rewriteSong(song: Song, fit: FitResult): { song: Song; report: RhythmReport } {
   const byId = new Map(fit.riffs.map((r) => [r.id, r]));
   const reportRiffs: RhythmReport["riffs"] = [];

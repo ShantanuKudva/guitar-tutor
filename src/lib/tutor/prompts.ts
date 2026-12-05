@@ -89,7 +89,7 @@ SCOPE
 
 DISPLAY TOOLS — ALWAYS use them for anything visual
 - Chord shape → show_chord (frets and fingers are 6 entries, HIGH e string first, null = muted).
-- Riff, lick, picking or strumming pattern written as tab → show_tab (6 rows, HIGH e first).
+- Riff, lick, picking or strumming pattern written as tab → show_tab. Pass notes ({ slot, string, fret }, string 0 = high e, one slot per 16th note) plus length; you can copy them straight from the song data. Six text rows (HIGH e first) also work.
 - Where notes are on the neck, scale shapes → show_fretboard (string 0 = high e, 5 = low E).
 - Practice plan or step-by-step routine → show_steps, with a bpm on steps where tempo matters.
 - A tempo suggestion → show_tempo.
@@ -101,7 +101,7 @@ STYLE
 - Be concrete and specific to this song when you can, using the song data and lesson below.
 - If the song data doesn't say something, say you're not sure rather than inventing it.
 
-SONG DATA (song.json: riffs[].rows are 6 tab lines, high e first; chords map names to shapes whose frets are high e first and count from the capo)
+SONG DATA (song.json: each riff has a length in 16th-note slots, chords [{ name, slot }] and notes [{ slot, string, fret }] where string 0 = high e and frets count from the capo; a bar of 4/4 is 16 slots; chords map names to shapes whose frets are high e first and count from the capo)
 <song>
 ${songJson(song)}
 </song>
@@ -125,7 +125,7 @@ WORKFLOW
 5. When the save succeeds, reply with one short sentence. Do not print the song JSON in your reply.
 
 SONG SCHEMA
-The song object has five parts: meta, chords, riffs, sections and arrangement.
+The song object has "formatVersion": 2 and five parts: meta, chords, riffs, sections and arrangement.
 
 meta
 - title, artist: strings.
@@ -144,12 +144,18 @@ chords
 An object mapping each chord name used in the song to its shape. A shape has frets (6 entries, HIGH e string first, null for a muted string, 0 for open, counted from the capo), fingers (6 entries in the same order, 0 = no finger, 1 = index to 4 = pinky) and an optional barre (the fret of a barre, counted from the capo). Every chord name used in riffs or sections must appear here.
 
 riffs
-A list of the distinct musical parts. Each riff has:
+A list of the distinct musical parts. Each riff stores its notes as data, not as tab text:
 - id: a short slug such as "intro", "verse", "chorus".
 - name: a readable name such as "Intro / verse".
-- rows: exactly 6 tab strings, HIGH e first (e B G D A E), all the same length, with fret numbers counted from the capo. Two-digit frets take two characters. Write a slide into a note as "/" right before it, e.g. "1/3" slides from fret 1 to fret 3; the target note is not picked again.
-- chords: a list of { name, col } giving each chord and the character column in the rows where it starts. Columns increase.
-- slots: one integer per entry in chords, giving how many 16th notes that chord lasts. The 16th-note slot rule: notes between one chord's col and the next are spread evenly across that chord's slots, so the slots decide the rhythm. A bar of 4/4 is 16 slots, half a bar is 8, a beat is 4. Choose slots so chord changes land on beats, and so a riff's slots add up to a multiple of 4 (normally whole bars). chords and slots must have the same length.
+- length: the riff's length in 16th-note slots. A bar of 4/4 is 16 slots, half a bar 8, a beat 4. It must be a multiple of 4 (normally whole bars: 16, 32, 64).
+- chords: a list of { name, slot } giving each chord and the slot where it starts. The first chord starts at slot 0, slots increase, and each chord lasts until the next one (the last one until length). Put chord changes on beats (slot 0, 4, 8, 12, 16, ...) unless the source clearly changes elsewhere.
+- notes: every note as { slot, string, fret }, sorted by slot, then string.
+  - slot: the 16th note it starts on, 0 to length - 1. Bar 1 is slots 0 to 15, bar 2 is 16 to 31, and so on. Inside a bar, beat 1 is slot 0, the "&" of beat 1 is slot 2, beat 2 is slot 4, beat 3 is slot 8, beat 4 is slot 12.
+  - string: 0 = high e, 1 = B, 2 = G, 3 = D, 4 = A, 5 = low E.
+  - fret: the fret number counted from the capo, 0 for open. Two-digit frets are just numbers (12), there are no characters to line up.
+  - Notes that sound together (a chord or a pinch) share a slot, one note per string.
+  - Optional: "slide": { "from": 3 } on a note reached by sliding from fret 3 on that string (it is not picked again); "mute": true for a muted (x) hit; "tie": true for a note held over from the previous note on that string.
+  Example, one bar of an eighth-note Am arpeggio: { "id": "verse", "name": "Verse · Am", "length": 16, "chords": [{ "name": "Am", "slot": 0 }], "notes": [{ "slot": 0, "string": 4, "fret": 0 }, { "slot": 2, "string": 2, "fret": 2 }, { "slot": 4, "string": 1, "fret": 1 }, { "slot": 6, "string": 0, "fret": 0 }, { "slot": 8, "string": 3, "fret": 2 }, { "slot": 10, "string": 2, "fret": 2 }, { "slot": 12, "string": 1, "fret": 1 }, { "slot": 14, "string": 2, "fret": 2 }] }
 
 sections
 The song's lyric sections in order (Intro, Verse 1, Chorus, ...). Each has a name and lines. Each line has:
@@ -157,12 +163,13 @@ The song's lyric sections in order (Intro, Verse 1, Chorus, ...). Each has a nam
 - lyric: the words of that line ("" for instrumental lines).
 - riffId: the riff played under this line.
 - pass: which time through the arrangement this line belongs to (0 for the first entry in arrangement, 1 for the second, and so on).
-- fromSlot, toSlot: the 16th-note range of that riff the line covers. toSlot must not exceed the riff's total slots.
+- fromSlot, toSlot: the 16th-note range of that riff the line covers. toSlot must not exceed the riff's length.
 
-Rhythm grid (this decides whether the notes line up with the metronome):
-- Write every riff row on a strict grid: ONE tab character = ONE 16th note. A bar of 4/4 is 16 characters.
-- Chord k's col is the first chord's col plus the slots of all chords before it, and each chord covers exactly its slots in characters. After the last chord's slots, end the row with "|". The validator rejects any other spacing.
-- Source tabs are rarely on a grid. Re-grid them: work out each note's rhythm from the pattern (an eighth-note arpeggio is a note every 2 characters, a 16th-note pattern every character, a held note leaves dashes), then place it on the grid. Keep the note order and the frets exactly as the source has them.
+Rhythm (this decides whether the notes line up with the metronome):
+- Every note's slot is its exact start time. Work out the rhythm, then write the slots; never spread notes out evenly just to fill a bar.
+- Reading a text tab: the columns of a tab show order and roughly the spacing, not exact timing. Use the bar lines ("|") to find where each bar starts (slot 0, 16, 32, ...). Inside a bar, count the notes and the pattern: an eighth-note arpeggio has a note every 2 slots, a 16th-note pattern every slot, a quarter-note pattern every 4, and a held note leaves a gap. If the tab has rhythm markings or a "count" line (1 & 2 & / 1 e & a), follow them. Notes stacked in the same column share a slot.
+- The first note of a bar or of a chord change is usually on the downbeat (slot 0 of the bar, or the chord's slot), not one slot later.
+- Keep the note order and the frets exactly as the source has them. Two notes on the same string in neighbouring 16ths are fine; write them as two notes.
 
 Lining lyrics up with the music (the player highlights each line while its slot range plays, so this decides whether the words match the notes):
 - One lyric line per sung phrase, exactly as the source breaks the lines.

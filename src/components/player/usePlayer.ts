@@ -29,7 +29,7 @@ export const BPM_MIN = 15;
 export const BPM_MAX = 140;
 export const SPEEDS = [0.25, 0.5, 0.75, 1] as const;
 const TAP_WINDOW_MS = 2500;
-const EMPTY_EVENT: TabEvent = { col: 0, slot: 0, notes: [] };
+const EMPTY_EVENT: TabEvent = { slot: 0, notes: [] };
 
 export type SyncClock = { rec: number; rate: number; playing: boolean; countIn: boolean };
 
@@ -79,7 +79,8 @@ export type PlayerState = {
   toggle(): void;
   next(): void;
   prev(): void;
-  seekCol(col: number): void;
+  /** Jump to the first event at or after a slot of the current riff. */
+  seekSlot(slot: number): void;
   seekLine(line: Line): void;
   bpm: number;
   songBpm: number;
@@ -653,11 +654,11 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     else if (pass > 0) setPos(pass - 1, Math.max(0, (riffOf(pass - 1)?.events.length ?? 1) - 1));
   };
 
-  const seekCol = (col: number) => {
+  const seekSlot = (slot: number) => {
     stop();
     const { pass } = r.current.pos;
     const events = riffOf(pass)?.events ?? [];
-    const i = events.findIndex((e) => e.col >= col);
+    const i = events.findIndex((e) => e.slot >= slot);
     setPos(pass, i < 0 ? Math.max(0, events.length - 1) : i);
   };
 
@@ -745,8 +746,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
   const event = riff.events[pos.idx] ?? riff.events[0] ?? EMPTY_EVENT;
   const prevEvent = riff.events[pos.idx - 1] ?? null;
   const slide = event.notes.find((n) => n.slide) ?? null;
-  const chord = riff.chordAt(event.col);
-  const nextSeg = riff.riff.chords.find((c) => c.col > event.col);
+  const chord = riff.chordAtSlot(event.slot);
+  const nextSeg = riff.riff.chords.find((c) => c.slot > event.slot);
   const nextChord = nextSeg
     ? nextSeg.name
     : part === "song" && pos.pass < song.arrangement.length - 1
@@ -796,7 +797,7 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     toggle,
     next,
     prev,
-    seekCol,
+    seekSlot,
     seekLine,
     bpm,
     songBpm,

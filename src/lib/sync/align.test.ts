@@ -26,7 +26,7 @@ function makeSong(sections: { name: string; lines: string[] }[], bpm = 60): Song
     ...seedSong,
     meta: { ...seedSong.meta, bpm },
     chords: { C: { frets: [0, 1, 0, 2, 3, null], fingers: [0, 1, 0, 2, 3, 0] } },
-    riffs: [{ id: "r", name: "Riff", rows: Array(6).fill("-".repeat(16) + "|"), chords: [{ name: "C", col: 0 }], slots: [16] }],
+    riffs: [{ id: "r", name: "Riff", length: 16, chords: [{ name: "C", slot: 0 }], notes: [] }],
     arrangement: Array.from({ length: passes }, () => ({ riffId: "r", dynamic: "mf" as const })),
     sections: sections.map((s) => ({
       name: s.name,
@@ -259,7 +259,7 @@ describe("chord anchors and beat snap", () => {
     return {
       ...song,
       chords: { ...song.chords, G: { frets: [3, 0, 0, 0, 2, 3], fingers: [3, 0, 0, 0, 1, 2] } },
-      riffs: [{ ...song.riffs[0], chords: [{ name: "G", col: 0 }, { name: "C", col: 4 }], slots: [4, 12] }],
+      riffs: [{ ...song.riffs[0], chords: [{ name: "G", slot: 0 }, { name: "C", slot: 4 }] }],
       sections: song.sections.map((sec) => ({ ...sec, lines: sec.lines.map((l, i) => ({ ...l, chords: lines[i].chords })) })),
     };
   }

@@ -25,7 +25,7 @@ export function looksLikeYouTube(url: string): boolean {
 /** Length of the song at its own bpm, in seconds (every arrangement pass played once). */
 export function songSeconds(song: Song): number {
   const slots = song.arrangement.reduce(
-    (n, a) => n + (song.riffs.find((r) => r.id === a.riffId)?.slots.reduce((x, y) => x + y, 0) ?? 0),
+    (n, a) => n + (song.riffs.find((r) => r.id === a.riffId)?.length ?? 0),
     0,
   );
   return Math.round((slots * 60) / song.meta.bpm / 4);

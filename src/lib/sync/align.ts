@@ -160,11 +160,7 @@ export type OrderedLine = {
 function chordOffset(song: Song, riffId: string, name: string, fromSlot: number, toSlot: number): number {
   const riff = song.riffs.find((r) => r.id === riffId);
   if (!riff) return 0;
-  let at = 0;
-  for (let k = 0; k < riff.chords.length; k++) {
-    if (at >= fromSlot && at < toSlot && riff.chords[k].name === name) return at - fromSlot;
-    at += riff.slots[k] ?? 0;
-  }
+  for (const c of riff.chords) if (c.slot >= fromSlot && c.slot < toSlot && c.name === name) return c.slot - fromSlot;
   return 0;
 }
 
@@ -183,7 +179,7 @@ export function wordIndexAt(lyric: string, pos: number): number {
 
 /** Every lyric line in the order the song plays it, with absolute slots (same order as the player). */
 export function orderedLines(song: Song): OrderedLine[] {
-  const total = (riffId: string) => song.riffs.find((r) => r.id === riffId)?.slots.reduce((a, b) => a + b, 0) ?? 0;
+  const total = (riffId: string) => song.riffs.find((r) => r.id === riffId)?.length ?? 0;
   const off = [0];
   for (const a of song.arrangement) off.push(off[off.length - 1] + total(a.riffId));
   const out: OrderedLine[] = [];

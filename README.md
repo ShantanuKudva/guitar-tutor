@@ -44,7 +44,7 @@ If an import fails, its folder moves to `data/imports/failed/<id>/` with the err
 
 Use these when you can. A text tab from a website has no rhythm, since its spacing is only how someone typed it, so Claude has to guess when each note falls and the notes can drift off the metronome. Guitar Pro and MusicXML files store the exact rhythm, tempo, time signature, capo, tuning and section markers, and often the lyrics.
 
-For these files the server converts the notes itself, one tab character per 16th note, and Claude only picks the categories and the difficulty. The review screen lists anything that had to be rounded or worked out, such as triplets moved to the nearest 16th note or chord names read from the notes.
+For these files the server converts the notes itself, each on its 16th-note slot, and Claude only picks the categories and the difficulty. The review screen lists anything that had to be rounded or worked out, such as triplets moved to the nearest 16th note or chord names read from the notes.
 
 Free places to find them:
 
@@ -117,7 +117,7 @@ src/components/app/   top bar, theme switcher, Library, song tabs, import dialog
 src/components/player/  fretboard, neck strip, tab strip, transport, lyric sheet, Play view
 src/components/tutor/   tutor sheet and the renderers for its display tools
 src/lib/song/         song schema and the file-based song store
-src/lib/music/        tab parsing, 16th-note slots, fret windows, dynamics, timeline
+src/lib/music/        playback events from notes, tab rendering, fret windows, dynamics, timeline
 src/lib/audio/        Web Audio engine for notes and the metronome
 src/lib/tutor/        Agent SDK wrapper, import, lesson, topic guard, tutor, display tools
 ```

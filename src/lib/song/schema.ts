@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { migrateSong } from "./migrate";
 
 /*
  * song.json schema. Everything that reads or writes songs goes through SongSchema, including the
  * import agent's save_song tool, so the cross-field messages below are written for Claude to act on.
- * Strings in a riff's `rows` and frets in a chord shape are HIGH e FIRST; `meta.tuning` is LOW to HIGH.
+ * Format version 2: riffs store notes as data ({ slot, string, fret }); v1 files (ASCII tab rows) are
+ * converted on parse by migrateSong(). Note strings and chord-shape frets are HIGH e FIRST (string 0 = high e);
+ * `meta.tuning` is LOW to HIGH.
  */
 
 export const DynamicSchema = z.enum(["pp", "p", "mp", "mf", "f", "ff"]);
@@ -39,18 +42,33 @@ export const ChordShapeSchema = z.object({
 
 export const RiffChordSchema = z.object({
   name: z.string().min(1),
-  /** Character column in the tab rows where this chord starts. */
-  col: z.int().min(0),
+  /** 16th-note slot inside the riff where this chord starts. The first chord starts at 0. */
+  slot: z.int().min(0),
+});
+
+export const NoteSchema = z.object({
+  /** 16th-note slot inside the riff, from 0. A bar of 4/4 is 16 slots. */
+  slot: z.int().min(0),
+  /** 0 = high e … 5 = low E. */
+  string: z.int().min(0).max(5),
+  /** Tab fret, counted from the capo. 0 = open. */
+  fret: z.int().min(0).max(24),
+  /** Reached by sliding from fret `from` on the same string: not picked again. */
+  slide: z.object({ from: z.int().min(0).max(24) }).optional(),
+  /** Tied from the previous note on this string: keeps ringing, not picked again. */
+  tie: z.boolean().optional(),
+  /** Muted (x) note: a percussive, pitchless hit. */
+  mute: z.boolean().optional(),
 });
 
 export const RiffSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  /** 6 tab strings, high e first, all the same length. */
-  rows: z.array(z.string().min(1)).length(6, "rows needs 6 tab strings, high e first"),
+  /** Length in 16th-note slots, a multiple of 4. */
+  length: z.int().min(1),
   chords: z.array(RiffChordSchema).min(1),
-  /** 16th-note slots per chord, one per entry in `chords`. */
-  slots: z.array(z.int().min(1)),
+  /** Sorted by slot, then string. */
+  notes: z.array(NoteSchema),
 });
 
 export const ArrangementEntrySchema = z.object({
@@ -80,6 +98,8 @@ export const SectionSchema = z.object({
 });
 
 const BaseSongSchema = z.object({
+  /** 2 = notes stored as data. v1 files (tab rows) are migrated on read by migrateSong(). */
+  formatVersion: z.literal(2).default(2),
   meta: MetaSchema,
   chords: z.record(z.string().min(1), ChordShapeSchema),
   riffs: z.array(RiffSchema).min(1),
@@ -87,39 +107,44 @@ const BaseSongSchema = z.object({
   sections: z.array(SectionSchema),
 });
 
-const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+/** Each chord's stretch of a riff, in slots: [start, end). The last chord runs to the riff's length. */
+export function chordSpans(riff: { length: number; chords: { name: string; slot: number }[] }): { name: string; start: number; end: number }[] {
+  return riff.chords.map((c, k) => ({ name: c.name, start: c.slot, end: k + 1 < riff.chords.length ? riff.chords[k + 1].slot : riff.length }));
+}
 
-export const SongSchema = BaseSongSchema.superRefine((song, ctx) => {
+export const SongSchema = z.preprocess((raw) => migrateSong(raw), BaseSongSchema).superRefine((song, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
   const chordExists = (name: string) => Object.prototype.hasOwnProperty.call(song.chords, name);
   const riffTotals = new Map<string, number>();
 
   song.riffs.forEach((riff, i) => {
     if (riffTotals.has(riff.id)) issue(["riffs", i, "id"], `duplicate riff id "${riff.id}"`);
-    const total = sum(riff.slots);
+    const total = riff.length;
     riffTotals.set(riff.id, total);
 
-    if (total % 4 !== 0) issue(["riffs", i, "slots"], `chord slots add up to ${total}, expected a multiple of 4`);
-    if (riff.slots.length !== riff.chords.length)
-      issue(
-        ["riffs", i, "slots"],
-        `${riff.slots.length} slot counts for ${riff.chords.length} chords, expected one per chord`,
-      );
-
-    const width = riff.rows[0]?.length ?? 0;
-    riff.rows.forEach((row, r) => {
-      if (r > 0 && row.length !== width)
-        issue(["riffs", i, "rows", r], `row is ${row.length} characters, expected ${width} like rows[0]`);
-    });
+    if (total % 4 !== 0) issue(["riffs", i, "length"], `length ${total} is not a multiple of 4; a riff ends on a beat (a 4/4 bar is 16 slots)`);
 
     riff.chords.forEach((c, k) => {
       if (!chordExists(c.name)) issue(["riffs", i, "chords", k, "name"], `chord "${c.name}" is not defined in chords`);
-      if (k > 0 && c.col <= riff.chords[k - 1].col)
+      if (k === 0 && c.slot !== 0) issue(["riffs", i, "chords", k, "slot"], `the first chord must start at slot 0, not ${c.slot}`);
+      if (k > 0 && c.slot <= riff.chords[k - 1].slot)
         issue(
-          ["riffs", i, "chords", k, "col"],
-          `col ${c.col} must be greater than the previous chord's col ${riff.chords[k - 1].col}`,
+          ["riffs", i, "chords", k, "slot"],
+          `slot ${c.slot} must be greater than the previous chord's slot ${riff.chords[k - 1].slot}`,
         );
-      if (c.col >= width) issue(["riffs", i, "chords", k, "col"], `col ${c.col} is past the end of the rows (${width} characters)`);
+      if (c.slot >= total) issue(["riffs", i, "chords", k, "slot"], `slot ${c.slot} is past the end of the riff (length ${total})`);
+    });
+
+    const seen = new Set<string>();
+    riff.notes.forEach((n, k) => {
+      const at = ["riffs", i, "notes", k];
+      if (n.slot >= total) issue([...at, "slot"], `note at slot ${n.slot} is past the end of the riff (length ${total}); expected 0 ≤ slot < ${total}`);
+      const prev = riff.notes[k - 1];
+      if (prev && (n.slot < prev.slot || (n.slot === prev.slot && n.string < prev.string)))
+        issue(at, `notes must be sorted by slot, then string: {slot ${n.slot}, string ${n.string}} comes after {slot ${prev.slot}, string ${prev.string}}`);
+      const key = `${n.slot}:${n.string}`;
+      if (seen.has(key)) issue(at, `two notes on string ${n.string} at slot ${n.slot}; a string plays one note at a time`);
+      seen.add(key);
     });
   });
 
@@ -165,27 +190,7 @@ export const SongSchema = BaseSongSchema.superRefine((song, ctx) => {
  */
 export const ImportSongSchema = SongSchema.superRefine((song, ctx) => {
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
-  const total = (riffId: string) => {
-    const r = song.riffs.find((x) => x.id === riffId);
-    return r ? sum(r.slots) : 0;
-  };
-  // Strict rhythm grid: one tab character = one 16th note. Each chord's column span must equal its slots,
-  // so notes land exactly on the beat instead of being squeezed or stretched from loose tab spacing.
-  song.riffs.forEach((riff, i) => {
-    const width = (riff.rows[0] ?? "").replace(/\|\s*$/, "").length;
-    riff.chords.forEach((c, k) => {
-      const end = k < riff.chords.length - 1 ? riff.chords[k + 1].col : width;
-      const span = end - c.col;
-      const want = riff.slots[k] ?? 0;
-      const last = k === riff.chords.length - 1;
-      if (last ? span < want || span > want + 2 : span !== want)
-        issue(
-          ["riffs", i, "chords", k, "col"],
-          `riff "${riff.id}" chord ${k + 1} (${c.name}) spans ${span} tab characters but has ${want} slots. Write rows on a strict grid, one character per 16th note: this chord must cover exactly ${want} characters (next chord at col ${c.col + want}${k === riff.chords.length - 1 ? ", then the closing |" : ""})`,
-        );
-    });
-  });
-
+  const total = (riffId: string) => song.riffs.find((x) => x.id === riffId)?.length ?? 0;
   song.sections.forEach((sec, si) => {
     sec.lines.forEach((line, li) => {
       const at = (...rest: (string | number)[]) => ["sections", si, "lines", li, ...rest];
@@ -194,13 +199,9 @@ export const ImportSongSchema = SongSchema.superRefine((song, ctx) => {
       // [fromSlot, toSlot), in order. Otherwise the highlight and the words drift apart during playback.
       const riff = song.riffs.find((r) => r.id === line.riffId);
       if (riff && line.fromSlot < line.toSlot && line.toSlot <= riffTotal) {
-        let start = 0;
         const overlapping: { name: string; start: number }[] = [];
-        riff.chords.forEach((c, k) => {
-          const end = start + (riff.slots[k] ?? 0);
-          if (start < line.toSlot && end > line.fromSlot) overlapping.push({ name: c.name, start });
-          start = end;
-        });
+        for (const span of chordSpans(riff))
+          if (span.start < line.toSlot && span.end > line.fromSlot) overlapping.push({ name: span.name, start: span.start });
         const expected = overlapping.map((c) => c.name);
         // a line may start part-way through a chord; then listing that carried-over chord is optional
         const carried = overlapping.length > 0 && overlapping[0].start < line.fromSlot ? expected.slice(1) : null;
@@ -231,6 +232,7 @@ export type Instrument = z.infer<typeof InstrumentSchema>;
 export type Meta = z.infer<typeof MetaSchema>;
 export type ChordShape = z.infer<typeof ChordShapeSchema>;
 export type RiffChord = z.infer<typeof RiffChordSchema>;
+export type Note = z.infer<typeof NoteSchema>;
 export type Riff = z.infer<typeof RiffSchema>;
 export type ArrangementEntry = z.infer<typeof ArrangementEntrySchema>;
 export type LineChord = z.infer<typeof LineChordSchema>;
@@ -240,7 +242,7 @@ export type Song = z.infer<typeof SongSchema>;
 
 const IDENT = /^[A-Za-z_$][\w$]*$/;
 
-/** `["riffs", 2, "slots"]` → `riffs[2].slots`; odd record keys are quoted: `chords["A/E"]`. */
+/** `["riffs", 2, "length"]` → `riffs[2].length`; odd record keys are quoted: `chords["A/E"]`. */
 export function formatPath(path: readonly PropertyKey[]): string {
   let out = "";
   for (const seg of path) {
@@ -251,7 +253,7 @@ export function formatPath(path: readonly PropertyKey[]): string {
   return out || "(root)";
 }
 
-/** One line per issue, e.g. `riffs[2].slots: chord slots add up to 18, expected a multiple of 4`. */
+/** One line per issue, e.g. `riffs[2].length: length 18 is not a multiple of 4; ...`. */
 export function formatSongErrors(error: z.ZodError): string[] {
   return error.issues.map((i) => `${formatPath(i.path)}: ${i.message}`);
 }

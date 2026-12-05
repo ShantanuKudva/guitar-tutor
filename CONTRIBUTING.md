@@ -49,7 +49,7 @@ Store tests set `GT_DATA_DIR` to a temp folder so they never touch your real `da
 - Only route handlers in `src/app/api/`, and server components that read songs, touch `data/` or call Claude. Browser code goes through those routes.
 - All file access goes through `src/lib/song/store.ts`. All Claude calls go through `runAgent()` in `src/lib/tutor/agent.ts`.
 - Every Agent SDK call sets `settingSources: []`, `permissionMode: "dontAsk"`, an explicit `tools` list and an explicit `allowedTools` list. Never give an agent Bash, Write or Edit.
-- Every song read or write is validated with `SongSchema` from `src/lib/song/schema.ts`. Don't store derived values such as note names or slots in `song.json`. Compute them in `src/lib/music/`.
+- Every song read or write is validated with `SongSchema` from `src/lib/song/schema.ts`. Don't store derived values such as note names, chord lengths or tab text in `song.json`. Compute them in `src/lib/music/`.
 - Prompts live in `src/lib/tutor/prompts.ts` and `src/lib/tutor/lesson.ts`, so the policy is in one place.
 - Build screens against their locked mock in `catalogue/`. See [docs/design-catalogue.md](docs/design-catalogue.md).
 

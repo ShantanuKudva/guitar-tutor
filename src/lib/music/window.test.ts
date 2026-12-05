@@ -1,10 +1,12 @@
+import { migrateRiff } from "@/lib/song/migrate";
 import { describe, expect, it } from "vitest";
 import { parseRiff } from "./tab";
 import { fitWindow, toPhysical } from "./window";
 import { demoRiff, riffById } from "./fixtures";
 import type { Riff } from "@/lib/song/schema";
 
-const riff = (rows: string[]): Riff => ({ id: "x", name: "x", slots: [16], chords: [{ name: "Am", col: 0 }], rows });
+// written as v1 tab rows for readability, migrated to v2 notes
+const riff = (rows: string[]): Riff => migrateRiff({ id: "x", name: "x", slots: [16], chords: [{ name: "Am", col: 0 }], rows });
 
 describe("fitWindow", () => {
   it("shows the nut and frets 1–5 for a low riff", () => {

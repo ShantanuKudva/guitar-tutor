@@ -79,7 +79,26 @@ describe("ui-tools", () => {
     expect(
       toUiPart("mcp__ui__decline", { reason: "x", suggestions: ["only one"] }),
     ).toBeNull();
+    expect(toUiPart("mcp__ui__show_tab", { title: "x" })).toBeNull(); // neither notes nor rows
     expect(toUiPart("mcp__ui__nope", {})).toBeNull();
     expect(toUiPart("Read", { file_path: "/etc/passwd" })).toBeNull();
+  });
+
+  it("accepts show_tab with notes and draws them like the player's tab", async () => {
+    const part = toUiPart("mcp__ui__show_tab", {
+      title: "Lick",
+      length: 4,
+      chords: [{ name: "Am", slot: 0 }],
+      notes: [
+        { slot: 1, string: 0, fret: 3 },
+        { slot: 0, string: 0, fret: 12 },
+      ],
+    });
+    expect(part?.tool).toBe("show_tab");
+    const { tabLines } = await import("@/components/tutor/parts/TabPart");
+    const lines = tabLines(part!.input as Parameters<typeof tabLines>[0]);
+    expect(lines[0]).toBe("    Am");
+    expect(lines[1]).toBe("e|--123--|");
+    expect(lines[6]).toBe("E|-------|");
   });
 });

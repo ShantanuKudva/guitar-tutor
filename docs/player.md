@@ -16,7 +16,7 @@ The lyric sheet scrolls below the stage.
 
 ### Audio clock scheduling
 
-`usePlayer(song)` walks the song's timeline. In whole-song mode, `buildTimeline()` lists every event of every pass in `arrangement` order. Each event is one tab column, which can hold several notes.
+`usePlayer(song)` walks the song's timeline. In whole-song mode, `buildTimeline()` lists every event of every pass in `arrangement` order. Each event is one slot of a riff that has notes, and can hold several notes (`riffEvents()` groups the riff's notes by slot). A tied note isn't picked again, and a muted note plays as a short, quiet hit.
 
 The scheduler books each note on the Web Audio clock one event ahead of what the screen shows. A `setTimeout` then moves the screen to that event when its time comes. The audio stays on time even when the main thread is busy, and the cursor, fretboard and lyric line follow it.
 

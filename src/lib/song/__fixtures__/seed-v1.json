@@ -1,0 +1,231 @@
+{
+  "meta": {
+    "title": "Capo Study No. 1",
+    "artist": "Guitar Tutor",
+    "instrument": "acoustic",
+    "categories": ["fingerpicking", "arpeggios"],
+    "difficulty": 2,
+    "tuning": ["E", "A", "D", "G", "B", "E"],
+    "capo": 1,
+    "key": "B♭m",
+    "bpm": 76,
+    "source": "Original demo bundled with Guitar Tutor",
+    "importedAt": "2026-12-05T00:00:00.000Z"
+  },
+  "chords": {
+    "Am": {
+      "frets": [0, 1, 2, 2, 0, null],
+      "fingers": [0, 1, 3, 2, 0, 0]
+    },
+    "F": {
+      "frets": [1, 1, 2, 3, 3, 1],
+      "fingers": [1, 1, 2, 4, 3, 1],
+      "barre": 1
+    },
+    "G": {
+      "frets": [3, 0, 0, 0, 2, 3],
+      "fingers": [4, 0, 0, 0, 1, 2]
+    },
+    "C": {
+      "frets": [0, 1, 0, 2, 3, null],
+      "fingers": [0, 1, 0, 2, 3, 0]
+    }
+  },
+  "riffs": [
+    {
+      "id": "study",
+      "name": "Study pattern",
+      "rows": ["--------0-------------------------0-----------0---------------3----|", "------1---1-----------1-------1/3-----1-----1---1-----1-----0---0--|", "----2-------2---2---2---2---0-------2---2-----------0---0----------|", "--------------2---------------------------2------------------------|", "--0-------------------------------0---------------3----------------|", "------------------1-------3-------------------------------3--------|"],
+      "chords": [
+        { "name": "Am", "col": 2 },
+        { "name": "F", "col": 18 },
+        { "name": "G", "col": 26 },
+        { "name": "Am", "col": 34 },
+        { "name": "C", "col": 50 },
+        { "name": "G", "col": 58 }
+      ],
+      "slots": [16, 8, 8, 16, 8, 8]
+    },
+    {
+      "id": "lift",
+      "name": "Lift · C G Am",
+      "rows": ["--------0---------------3-----------------0--------|", "------1-------1-------0-------0-------1-------1----|", "----0-------0---0-----------------------2---2---2--|", "----------2---------0-------0---0---2--------------|", "--3-----------------------2-------0-------0--------|", "------------------3--------------------------------|"],
+      "chords": [
+        { "name": "C", "col": 2 },
+        { "name": "G", "col": 18 },
+        { "name": "Am", "col": 34 }
+      ],
+      "slots": [16, 16, 16]
+    },
+    {
+      "id": "turn",
+      "name": "Turn · F G",
+      "rows": ["--------------3----|", "------1-----0---0--|", "----2---2----------|", "-------------------|", "-------------------|", "--1-------3--------|"],
+      "chords": [
+        { "name": "F", "col": 2 },
+        { "name": "G", "col": 10 }
+      ],
+      "slots": [8, 8]
+    },
+    {
+      "id": "close",
+      "name": "Close",
+      "rows": ["--------0---------3-----------3---0-----------0-----------3--------|", "------1---1---------0-------0---0-----1-----1---1-1-----1-0--------|", "----2-------2---2-----0-------------2---2-------------2------------|", "--------------2---------0-----------------2---------3--------------|", "--0-------------------------------0--------------------------------|", "------------------3-------3-----------------------1-------3--------|"],
+      "chords": [
+        { "name": "Am", "col": 2 },
+        { "name": "G", "col": 18 },
+        { "name": "Am", "col": 34 },
+        { "name": "F", "col": 50 },
+        { "name": "G", "col": 58 }
+      ],
+      "slots": [16, 16, 16, 8, 8]
+    }
+  ],
+  "arrangement": [
+    { "riffId": "study", "dynamic": "mp" },
+    { "riffId": "study", "dynamic": "mp" },
+    { "riffId": "study", "dynamic": "mp" },
+    { "riffId": "lift", "dynamic": "f" },
+    { "riffId": "turn", "dynamic": "f" },
+    { "riffId": "lift", "dynamic": "f" },
+    { "riffId": "close", "dynamic": "mf" }
+  ],
+  "sections": [
+    {
+      "name": "Intro",
+      "lines": [
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "F", "pos": 10 },
+            { "name": "G", "pos": 20 },
+            { "name": "Am", "pos": 30 },
+            { "name": "C", "pos": 40 },
+            { "name": "G", "pos": 50 }
+          ],
+          "lyric": "",
+          "riffId": "study",
+          "pass": 0,
+          "fromSlot": 0,
+          "toSlot": 64
+        }
+      ]
+    },
+    {
+      "name": "Verse 1",
+      "lines": [
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "F", "pos": 10 },
+            { "name": "G", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "study",
+          "pass": 1,
+          "fromSlot": 0,
+          "toSlot": 32
+        },
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "C", "pos": 10 },
+            { "name": "G", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "study",
+          "pass": 1,
+          "fromSlot": 32,
+          "toSlot": 64
+        },
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "F", "pos": 10 },
+            { "name": "G", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "study",
+          "pass": 2,
+          "fromSlot": 0,
+          "toSlot": 32
+        },
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "C", "pos": 10 },
+            { "name": "G", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "study",
+          "pass": 2,
+          "fromSlot": 32,
+          "toSlot": 64
+        }
+      ]
+    },
+    {
+      "name": "Chorus",
+      "lines": [
+        {
+          "chords": [
+            { "name": "C", "pos": 0 },
+            { "name": "G", "pos": 10 },
+            { "name": "Am", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "lift",
+          "pass": 3,
+          "fromSlot": 0,
+          "toSlot": 48
+        },
+        {
+          "chords": [
+            { "name": "F", "pos": 0 },
+            { "name": "G", "pos": 10 }
+          ],
+          "lyric": "",
+          "riffId": "turn",
+          "pass": 4,
+          "fromSlot": 0,
+          "toSlot": 16
+        },
+        {
+          "chords": [
+            { "name": "C", "pos": 0 },
+            { "name": "G", "pos": 10 },
+            { "name": "Am", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "lift",
+          "pass": 5,
+          "fromSlot": 0,
+          "toSlot": 48
+        },
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "G", "pos": 10 }
+          ],
+          "lyric": "",
+          "riffId": "close",
+          "pass": 6,
+          "fromSlot": 0,
+          "toSlot": 32
+        },
+        {
+          "chords": [
+            { "name": "Am", "pos": 0 },
+            { "name": "F", "pos": 10 },
+            { "name": "G", "pos": 20 }
+          ],
+          "lyric": "",
+          "riffId": "close",
+          "pass": 6,
+          "fromSlot": 32,
+          "toSlot": 64
+        }
+      ]
+    }
+  ]
+}

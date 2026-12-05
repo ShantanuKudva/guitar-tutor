@@ -154,7 +154,7 @@ export function PlayView({ className, slug }: { className?: string; slug?: strin
           </div>
 
           <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-            <TabView parsed={riff} activeCol={event.notes.length ? event.col : null} slide={!!p.slide} onSeek={p.seekCol} />
+            <TabView parsed={riff} activeSlot={event.notes.length ? event.slot : null} slide={!!p.slide} onSeek={p.seekSlot} />
             <div className="flex items-center gap-2.5">
               <div className="border-primary grid min-w-[84px] justify-items-center rounded-[calc(var(--radius)-2px)] border px-2 pt-1 pb-0.5 shadow-[0_0_0_1px_var(--primary)]">
                 <b className="font-display text-lg leading-tight">{p.chord}</b>

@@ -31,11 +31,32 @@ export const uiToolShapes = {
   },
   show_tab: {
     title: z.string().min(1).max(80),
+    notes: z
+      .array(
+        z.object({
+          slot: z.number().int().min(0).max(255).describe("16th-note slot from 0; a 4/4 bar is 16 slots"),
+          string: z.number().int().min(0).max(5).describe("0 = high e ... 5 = low E"),
+          fret: fret.describe("Tab fret, counted from the capo"),
+          slide: z.object({ from: fret }).optional().describe("Slid into from this fret"),
+          mute: z.boolean().optional(),
+          tie: z.boolean().optional(),
+        }),
+      )
+      .max(512)
+      .optional()
+      .describe("The notes, as in song.json riffs. Preferred over rows."),
+    length: z.number().int().min(1).max(256).optional().describe("Slots shown (default: up to the last note, whole beats)"),
+    chords: z
+      .array(z.object({ name: z.string().min(1).max(40), slot: z.number().int().min(0).max(255) }))
+      .max(64)
+      .optional()
+      .describe("Chord names above the tab, by slot"),
     rows: z
       .array(z.string().max(200))
       .length(6)
+      .optional()
       .describe(
-        '6 tab lines, HIGH e first, e.g. "e|--0--1--|". Fret numbers count from the capo.',
+        'Alternative to notes: 6 tab lines, HIGH e first, e.g. "e|--0--1--|". Fret numbers count from the capo.',
       ),
     caption,
   },
@@ -95,7 +116,9 @@ export type UiToolName = keyof typeof uiToolShapes;
 
 export const uiToolSchemas = {
   show_chord: z.object(uiToolShapes.show_chord),
-  show_tab: z.object(uiToolShapes.show_tab),
+  show_tab: z
+    .object(uiToolShapes.show_tab)
+    .refine((t) => (t.notes?.length ?? 0) > 0 || !!t.rows, "show_tab needs notes or rows"),
   show_fretboard: z.object(uiToolShapes.show_fretboard),
   show_steps: z.object(uiToolShapes.show_steps),
   show_tempo: z.object(uiToolShapes.show_tempo),
@@ -120,7 +143,7 @@ export const UI_TOOL_NAMES: string[] = UI_TOOL_SHORT_NAMES.map(
 const DESCRIPTIONS: Record<UiToolName, string> = {
   show_chord: "Show a chord diagram to the student. Use for any chord shape.",
   show_tab:
-    "Show a short tab snippet (6 lines, high e first). Use for any riff, lick or picking pattern.",
+    "Show a short tab snippet. Use for any riff, lick or picking pattern. Pass notes ({slot, string, fret}, string 0 = high e, one slot per 16th note) or 6 text rows, high e first.",
   show_fretboard:
     "Highlight positions on a fretboard. Use for scales, note locations, or where a riff sits on the neck.",
   show_steps:

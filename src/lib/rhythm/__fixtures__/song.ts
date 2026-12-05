@@ -1,20 +1,21 @@
 // Synthetic songs and onsets for the rhythm tests. Made-up music, no real tab or lyrics.
 import type { SongSync } from "@/lib/music/sync";
-import type { Song } from "@/lib/song/schema";
+import type { Note, Song } from "@/lib/song/schema";
 import type { Onset, OnsetAnalysis } from "../fit";
 
-/** A note on the strict grid: step inside the riff, string (0 = high e), fret. */
+/** A test note: step inside the riff, string (0 = high e), fret, and an optional slide. */
 export type GridNote = { step: number; s: number; f: number; slide?: boolean };
 
-/** Six rows of `total` characters plus a closing "|", with `notes` written in. */
-export function gridRows(total: number, notes: GridNote[]): string[] {
-  const rows = Array.from({ length: 6 }, () => [..."-".repeat(total), "|"]);
-  for (const n of notes) {
-    const text = String(n.f);
-    if (n.slide) rows[n.s][n.step - 1] = "/";
-    for (let k = 0; k < text.length; k++) rows[n.s][n.step + k] = text[k];
-  }
-  return rows.map((r) => r.join(""));
+/** Song notes from test notes, sorted; a slide starts from the last fret on its string (or 0). */
+export function gridNotes(notes: GridNote[]): Note[] {
+  const sorted = [...notes].sort((a, b) => a.step - b.step || a.s - b.s);
+  const last: number[] = [];
+  return sorted.map((n) => {
+    const out: Note = { slot: n.step, string: n.s, fret: n.f };
+    if (n.slide) out.slide = { from: last[n.s] ?? 0 };
+    last[n.s] = n.f;
+    return out;
+  });
 }
 
 export const SLOT = 0.25; // seconds per 16th at 60 bpm
@@ -23,13 +24,13 @@ export const PASS_SEC = 32 * SLOT;
 
 /**
  * A 60 bpm song with one two-bar riff ("A" bar, then "B" bar) played `passes` times, one lyric line per
- * pass, strict grid. The tab's steps are `tab` (one list per bar); each note is on its own string so
- * neighbouring steps never touch.
+ * pass. The tab's steps are `tab` (one list per bar); each note is on its own string.
  */
 export function makeSong(tab: [number[], number[]], passes = 3): Song {
   const notes: GridNote[] = [];
   tab.forEach((steps, bar) => steps.forEach((st, i) => notes.push({ step: bar * 16 + st, s: i % 6, f: (i % 3) + 1 })));
   return {
+    formatVersion: 2,
     meta: {
       title: "Grid Study",
       artist: "Guitar Tutor",
@@ -51,12 +52,12 @@ export function makeSong(tab: [number[], number[]], passes = 3): Song {
       {
         id: "r",
         name: "Riff",
-        rows: gridRows(32, notes),
+        length: 32,
         chords: [
-          { name: "A", col: 0 },
-          { name: "B", col: 16 },
+          { name: "A", slot: 0 },
+          { name: "B", slot: 16 },
         ],
-        slots: [16, 16],
+        notes: gridNotes(notes),
       },
     ],
     arrangement: Array.from({ length: passes }, () => ({ riffId: "r", dynamic: "mf" as const })),

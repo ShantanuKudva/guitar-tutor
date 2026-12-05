@@ -49,7 +49,8 @@ export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptio
   const { slot, capo, dynGain, natural, open = OPEN_MIDI, random = Math.random } = opts;
   const rnd = (a: number) => (random() * 2 - 1) * a;
   const base = at + (natural ? 0.004 + rnd(0.009) : 0);
-  const ordered = [...notes].sort((x, y) => y.s - x.s); // low string first
+  // a tied note keeps ringing from the previous one, so it isn't picked again
+  const ordered = notes.filter((n) => !n.tie).sort((x, y) => y.s - x.s); // low string first
   return ordered.map((n, i) => {
     const roll = ordered.length > 1 ? i * (natural ? 0.011 + random() * 0.006 : 0.008) : 0;
     const v = velocityFor(slot, n.s);
@@ -57,7 +58,8 @@ export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptio
       string: n.s,
       midi: midiFor(n.s, n.f, capo, open),
       when: Math.max(0, base + roll),
-      velocity: (natural ? v * (1 + rnd(0.09)) : v) * dynGain,
+      // a muted (x) note is a soft, short thud rather than a ringing pitch
+      velocity: (natural ? v * (1 + rnd(0.09)) : v) * dynGain * (n.mute ? 0.35 : 1),
       detune: natural ? rnd(4) : 0,
       slide: n.slide,
     };

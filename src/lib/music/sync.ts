@@ -81,7 +81,7 @@ export type SyncTiming = {
  */
 export const MAX_LOCAL_STRETCH = 1.04;
 
-const riffTotal = (song: Song, riffId: string) => song.riffs.find((r) => r.id === riffId)?.slots.reduce((a, b) => a + b, 0) ?? 0;
+const riffTotal = (song: Song, riffId: string) => song.riffs.find((r) => r.id === riffId)?.length ?? 0;
 
 /** Absolute slot where each pass starts, plus the song's total slots as the last entry. */
 export function passOffsets(song: Song): number[] {

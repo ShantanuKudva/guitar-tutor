@@ -1,5 +1,5 @@
 // Server-only: Guitar Pro / MusicXML import. Parses the file with alphaTab and converts the score to a
-// song.json on the strict 16th-note grid (one tab character = one 16th note). No Claude call for the music.
+// song.json whose notes sit on 16th-note slots. No Claude call for the music.
 import * as alphaTab from "@coderline/alphatab";
 import type { model } from "@coderline/alphatab";
 import {
@@ -10,6 +10,7 @@ import {
   type Dynamic,
   type Instrument,
   type Line,
+  type Note as SongNote,
   type Riff,
   type Section,
   type Song,
@@ -40,8 +41,6 @@ export const BARS_PER_RIFF = 4;
 export const PASSES_PER_SECTION = 4;
 /** Bars per lyric line, before merging lines that hold too many words. */
 export const BARS_PER_LINE = 2;
-/** Columns before the first slot: the "--" lead-in of every row. */
-const LEAD_IN = 2;
 
 const SHARPS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const FLATS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
@@ -253,7 +252,7 @@ type BarData = {
   beatSizes: number[];
 };
 
-type Counters = { tuplets: number; fast: number; grace: number; merged: number; dropped: number; dead: number };
+type Counters = { tuplets: number; fast: number; grace: number; merged: number; dead: number };
 
 function readBar(staff: Staff, mb: MasterBar, slideTargets: Set<Note>, counters: Counters): BarData {
   const slots = barSlots(mb.timeSignatureNumerator, mb.timeSignatureDenominator);
@@ -310,42 +309,21 @@ type Chunk = {
   chordSpans: { name: string; start: number; end: number }[];
 };
 
-const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch <= "9";
-
 /**
- * Writes tab rows on the strict grid: "--" lead-in, one character per slot, closing "|". A two-digit fret
- * takes its slot and the next one on that string, and parseRiff starts a new fret on the character after
- * it ("1215" is 12 then 15). "/" before a fret marks a slide and sits in the previous slot. A note that
- * would land on a two-digit fret's second character, or right after a one-digit fret on the same string
- * (adjacent 16ths), can't be written without changing the frets parseRiff reads, so it is dropped and counted.
+ * A riff's notes from a chunk's bar notes: sorted by slot then string, each slide starting from the last fret
+ * on its string earlier in the riff (0 when there is none). Notes past `total` are dropped (none should be).
  */
-export function writeRows(notes: readonly BarNote[], total: number): { rows: string[]; dropped: number } {
-  const width = LEAD_IN + total + 1;
-  const rows = Array.from({ length: 6 }, () => {
-    const r = Array<string>(width).fill("-");
-    r[width - 1] = "|";
-    return r;
-  });
-  let dropped = 0;
-  // per row: columns holding the second digit of a two-digit fret; a fret may start right after one
-  const seconds = Array.from({ length: 6 }, () => new Set<number>());
-  const sorted = [...notes].sort((a, b) => a.slot - b.slot || a.row - b.row);
+export function riffNotes(notes: readonly BarNote[], total: number): SongNote[] {
+  const sorted = [...notes].filter((n) => n.slot >= 0 && n.slot < total).sort((a, b) => a.slot - b.slot || a.row - b.row);
+  const lastFret: number[] = [];
+  const out: SongNote[] = [];
   for (const n of sorted) {
-    const r = rows[n.row];
-    const col = LEAD_IN + n.slot;
-    const text = String(n.fret);
-    if (col >= width - 1 || r[col] !== "-" || (isDigit(r[col - 1]) && !seconds[n.row].has(col - 1))) {
-      dropped++;
-      continue;
-    }
-    r[col] = text[0];
-    if (text.length === 2) {
-      r[col + 1] = text[1]; // may overwrite the closing "|" on the very last slot
-      seconds[n.row].add(col + 1);
-    }
-    if (n.slide && r[col - 1] === "-") r[col - 1] = "/";
+    const note: SongNote = { slot: n.slot, string: n.row, fret: n.fret };
+    if (n.slide) note.slide = { from: lastFret[n.row] ?? 0 };
+    lastFret[n.row] = n.fret;
+    out.push(note);
   }
-  return { rows: rows.map((r) => r.join("")), dropped };
+  return out;
 }
 
 /* ------------------------------------------------------------ conversion */
@@ -406,11 +384,11 @@ function shapeFromNotes(notes: readonly BarNote[]): ChordShape {
   return shape;
 }
 
-/** Converts a parsed score to a song on the strict grid. Throws ScoreImportError when it can't. */
+/** Converts a parsed score to a song. Throws ScoreImportError when it can't. */
 export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConversion {
   const choice = pickTrack(score, opts.trackIndex);
   const { staff, track } = choice;
-  const counters: Counters = { tuplets: 0, fast: 0, grace: 0, merged: 0, dropped: 0, dead: 0 };
+  const counters: Counters = { tuplets: 0, fast: 0, grace: 0, merged: 0, dead: 0 };
   const warnings: string[] = [];
   const estimated = new Set<string>(["categories", "difficulty"]);
   const masterBars = score.masterBars;
@@ -522,13 +500,11 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   const baseCount = new Map<string, number>();
   for (const chunk of chunks) {
     const notes = chunk.bars.flatMap((b) => barData[b.index].notes.map((n) => ({ ...n, slot: n.slot + b.offset })));
-    const { rows, dropped } = writeRows(notes, chunk.total);
-    const riffChords = chunk.chordSpans.map((s) => ({ name: s.name, col: LEAD_IN + s.start }));
-    const slots = chunk.chordSpans.map((s) => s.end - s.start);
-    const key = JSON.stringify([rows, riffChords, slots]);
+    const riffNoteList = riffNotes(notes, chunk.total);
+    const riffChords = chunk.chordSpans.map((s) => ({ name: s.name, slot: s.start }));
+    const key = JSON.stringify([riffNoteList, riffChords, chunk.total]);
     let riff = byKey.get(key);
     if (!riff) {
-      counters.dropped += dropped;
       const label = chunk.section ?? (hasMarkers ? "Intro" : "Part");
       const base = slugify(label);
       const n = (baseCount.get(base) ?? 0) + 1;
@@ -538,7 +514,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
       usedIds.add(id);
       const names = chunk.chordSpans.map((s) => s.name).filter((nm, k, a) => k === 0 || nm !== a[k - 1]);
       const display = hasMarkers || chunk.section ? (n === 1 ? label : `${label} ${n}`) : `${label} ${n}`;
-      riff = { id, name: `${display} · ${names.join(" ")}`, rows, chords: riffChords, slots };
+      riff = { id, name: `${display} · ${names.join(" ")}`, length: chunk.total, chords: riffChords, notes: riffNoteList };
       byKey.set(key, riff);
       riffs.push(riff);
     }
@@ -692,8 +668,6 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   if (counters.tuplets) warnings.push(`${counters.tuplets} triplet note${counters.tuplets === 1 ? "" : "s"} were rounded to the nearest 16th note`);
   if (counters.fast) warnings.push(`${counters.fast} note${counters.fast === 1 ? "" : "s"} faster than a 16th were moved to the nearest 16th note`);
   if (counters.merged) warnings.push(`${counters.merged} note${counters.merged === 1 ? "" : "s"} landing on the same 16th as another note on that string were merged`);
-  if (counters.dropped)
-    warnings.push(`${counters.dropped} note${counters.dropped === 1 ? "" : "s"} were left out because they sit too close to another note on the same string to write in the tab`);
   if (counters.grace) warnings.push(`${counters.grace} grace note${counters.grace === 1 ? " was" : "s were"} left out`);
   if (counters.dead) warnings.push(`Muted (x) notes were left out of the tab`);
   if (generatedNames) warnings.push("Chord names were worked out from the notes in each bar, not read from the file");
@@ -702,6 +676,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   if (songHasLyrics) warnings.push("Lyrics were split into lines every two bars; check the line breaks");
 
   const song: Song = {
+    formatVersion: 2,
     meta: {
       title,
       artist,

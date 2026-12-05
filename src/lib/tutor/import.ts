@@ -11,6 +11,7 @@ import { checkAuth } from "./auth";
 import { createJob, emit, getJob, type ImportInput, type StepName, type StepStatus } from "./jobs";
 import { writeLesson } from "./lesson";
 import { importSystemPrompt } from "./prompts";
+import { renderTab } from "@/lib/music/render";
 import { fetchUltimateGuitar, isUltimateGuitarUrl, type UltimateGuitarTab } from "./ug";
 import { convertScore, isScoreFile, loadScore, ScoreImportError, type ScoreConversion } from "@/lib/import/guitarpro";
 
@@ -105,8 +106,8 @@ export function lyricCoverageProblems(song: Song, sourceLines: number): string[]
 /* ------------------------------------------------------------ save_song */
 
 /**
- * Pads each riff's tab rows with "-" to the longest row's length (keeping a closing "|"). Claude often gets
- * row lengths a few characters off; that is padding, not music, so the server fixes it instead of rejecting.
+ * v1 fallback: pads each riff's tab rows with "-" to the longest row's length (keeping a closing "|") before
+ * migrateSong() reads them. Claude often gets row lengths a few characters off; that is padding, not music.
  */
 export function normalizeRows(data: unknown): unknown {
   if (!data || typeof data !== "object") return data;
@@ -119,6 +120,22 @@ export function normalizeRows(data: unknown): unknown {
     const closed = rows.some((r) => /\|\s*$/.test(r));
     const width = Math.max(...bodies.map((b) => b.length));
     riff.rows = bodies.map((b) => b.padEnd(width, "-") + (closed ? "|" : ""));
+  }
+  return data;
+}
+
+/**
+ * Sorts each riff's notes by slot, then string. Claude often lists a chord's notes low string first; order
+ * is bookkeeping, not music, so the server fixes it instead of rejecting.
+ */
+export function normalizeNotes(data: unknown): unknown {
+  if (!data || typeof data !== "object") return data;
+  const song = data as { riffs?: { notes?: unknown }[] };
+  if (!Array.isArray(song.riffs)) return data;
+  for (const riff of song.riffs) {
+    if (!riff || !Array.isArray(riff.notes)) continue;
+    const ok = riff.notes.every((n) => n && typeof n === "object" && typeof n.slot === "number" && typeof n.string === "number");
+    if (ok) (riff.notes as { slot: number; string: number }[]).sort((a, b) => a.slot - b.slot || a.string - b.string);
   }
   return data;
 }
@@ -168,7 +185,8 @@ export function createSaveSongHandler(
         return { content: [{ type: "text", text: msg + (left > 0 ? `\n\nCall save_song again (${left} attempt${left === 1 ? "" : "s"} left).` : "\n\nNo attempts left.") }], isError: true };
       }
     }
-    data = normalizeRows(data);
+    // v2 riffs carry notes; a riff sent the old way (tab rows) is migrated by the schema's preprocess step
+    data = normalizeNotes(normalizeRows(data));
     const checked = validateSong(data, { strict: true });
     const r: typeof checked =
       checked.ok && extraCheck && extraCheck(checked.song).length
@@ -197,7 +215,13 @@ function createGtServer(handler: (args: { song?: unknown }) => Promise<ToolResul
       tool(
         "save_song",
         "Validate the song against the Guitar Tutor schema and save it. Returns 'saved', or the list of schema errors to fix.",
-        { song: z.looseObject({}).describe("The complete song as a JSON object (not a string): { meta, chords, riffs, arrangement, sections }") },
+        {
+          song: z
+            .looseObject({})
+            .describe(
+              "The complete song as a JSON object (not a string): { formatVersion: 2, meta, chords, riffs, arrangement, sections }. Each riff is { id, name, length, chords: [{ name, slot }], notes: [{ slot, string, fret }] }.",
+            ),
+        },
         handler,
       ),
     ],
@@ -299,14 +323,10 @@ const CategoryPickSchema = z.object({
 /** A compact, lyric-free summary of a converted score for the category/difficulty call. */
 export function scoreSummary(conv: ScoreConversion): string {
   const { song, info } = conv;
-  const frets = song.riffs.flatMap((r) => r.rows.flatMap((row) => (row.match(/\d+/g) ?? []).map(Number)));
-  const slides = song.riffs.reduce((n, r) => n + r.rows.reduce((m, row) => m + (row.match(/\//g) ?? []).length, 0), 0);
-  const filled = song.riffs.map((r) => {
-    const width = r.rows[0].length - 3;
-    let used = 0;
-    for (let c = 2; c < width + 2; c++) if (r.rows.some((row) => /\d/.test(row[c] ?? ""))) used++;
-    return width > 0 ? used / width : 0;
-  });
+  const notes = song.riffs.flatMap((r) => r.notes);
+  const frets = notes.filter((n) => !n.mute).map((n) => n.fret);
+  const slides = notes.filter((n) => n.slide).length;
+  const filled = song.riffs.map((r) => (r.length > 0 ? new Set(r.notes.map((n) => n.slot)).size / r.length : 0));
   const density = filled.length ? filled.reduce((a, b) => a + b, 0) / filled.length : 0;
   const lines = [
     `Title: ${song.meta.title}`,
@@ -318,8 +338,8 @@ export function scoreSummary(conv: ScoreConversion): string {
     `Fret range: ${frets.length ? `${Math.min(...frets)}–${Math.max(...frets)}` : "none"} · slides: ${slides}`,
     `Riffs: ${song.riffs.length} distinct, ${song.arrangement.length} passes`,
     ``,
-    `First riff (tab, high e first, one character per 16th note):`,
-    ...song.riffs[0].rows.map((r) => r.slice(0, 66)),
+    `First riff (tab, high e first, one column per 16th note):`,
+    ...renderTab(song.riffs[0]).rows.map((r) => r.slice(0, 66)),
   ];
   return lines.join("\n");
 }
