@@ -1,0 +1,331 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* Dark utilities follow the Guitar Tutor mode attribute. Night is always dark. */
+@custom-variant dark (&:where([data-mode="dark"]:not([data-gt="night"]), [data-mode="dark"]:not([data-gt="night"]) *, [data-gt="night"], [data-gt="night"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, Menlo, monospace;
+  --font-display: var(--gt-font-display);
+  --font-heading: var(--gt-font-display);
+  --color-highlight: var(--highlight);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* ==========================================================================
+   Guitar Tutor themes. Values from catalogue/_shared/themes.css.
+   Select with <html data-gt="rosewood|practice|night" data-mode="light|dark">.
+   Night is dark only; data-mode is ignored there.
+   --font-display is the theme's display face; Tailwind's font-display utility
+   reads it through --gt-font-display (see @theme inline above).
+   ========================================================================== */
+
+:root {
+  --font-display:
+    var(--font-geist-sans), system-ui, sans-serif; /* fallback before data-gt is set */
+  --gt-font-display: var(--font-display);
+}
+
+/* ---------- Rosewood ---------- */
+[data-gt="rosewood"] {
+  --background: oklch(0.985 0.004 75);
+  --foreground: oklch(0.22 0.02 50);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.02 50);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.02 50);
+  --primary: oklch(0.62 0.13 65);
+  --primary-foreground: oklch(0.99 0.01 80);
+  --secondary: oklch(0.955 0.01 70);
+  --secondary-foreground: oklch(0.22 0.02 50);
+  --muted: oklch(0.955 0.008 70);
+  --muted-foreground: oklch(0.52 0.02 55);
+  --accent: oklch(0.955 0.008 70);
+  --accent-foreground: oklch(0.22 0.02 50);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.91 0.012 70);
+  --input: oklch(0.91 0.012 70);
+  --ring: oklch(0.62 0.13 65);
+  --highlight: oklch(0.93 0.06 80);
+  --font-display: var(--font-bricolage), var(--font-geist-sans), sans-serif;
+
+  --fb-wood: oklch(0.36 0.06 40);
+  --fb-inlay: oklch(0.45 0.05 45);
+  --fb-fret: oklch(0.8 0.03 80);
+  --fb-string: oklch(0.9 0.02 80);
+  --fb-capo: oklch(0.22 0.02 50);
+  --fb-nut: #efe6d2; /* bone, the mock fallback */
+  --fb-label: var(--muted-foreground);
+  --fb-note: oklch(0.7 0.14 70);
+  --fb-note-ring: oklch(0.99 0.01 80);
+  --fb-note-ink: oklch(0.2 0.03 60);
+  --fb-ghost: oklch(0.7 0.14 70 / 0.28);
+  --cd-line: var(--muted-foreground);
+  --cd-nut: var(--foreground);
+  --neck-window: oklch(0.7 0.14 70 / 0.22);
+  color-scheme: light;
+}
+[data-gt="rosewood"][data-mode="dark"] {
+  --background: oklch(0.17 0.012 50);
+  --foreground: oklch(0.95 0.01 75);
+  --card: oklch(0.21 0.014 50);
+  --card-foreground: oklch(0.95 0.01 75);
+  --popover: oklch(0.21 0.014 50);
+  --popover-foreground: oklch(0.95 0.01 75);
+  --primary: oklch(0.78 0.13 75);
+  --primary-foreground: oklch(0.2 0.03 60);
+  --secondary: oklch(0.26 0.014 50);
+  --secondary-foreground: oklch(0.95 0.01 75);
+  --muted: oklch(0.26 0.014 50);
+  --muted-foreground: oklch(0.72 0.02 70);
+  --accent: oklch(0.26 0.014 50);
+  --accent-foreground: oklch(0.95 0.01 75);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(0.32 0.015 50);
+  --input: oklch(0.32 0.015 50);
+  --ring: oklch(0.78 0.13 75);
+  --highlight: oklch(0.34 0.05 70);
+
+  --fb-wood: oklch(0.27 0.04 40);
+  --fb-inlay: oklch(0.34 0.04 40);
+  --fb-capo: oklch(0.88 0.02 75);
+  --fb-note: oklch(0.8 0.14 75);
+  --fb-ghost: oklch(0.8 0.14 75 / 0.28);
+  --neck-window: oklch(0.8 0.14 75 / 0.22);
+  color-scheme: dark;
+}
+
+/* ---------- Practice room ---------- */
+[data-gt="practice"] {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --highlight: oklch(0.95 0.05 85);
+  --font-display: var(--font-geist-sans), system-ui, sans-serif;
+
+  --fb-wood: oklch(0.9 0.045 85);
+  --fb-inlay: oklch(0.8 0.05 80);
+  --fb-fret: oklch(0.7 0.01 80);
+  --fb-string: oklch(0.55 0.01 80);
+  --fb-capo: oklch(0.205 0 0);
+  --fb-nut: #efe6d2; /* bone, the mock fallback */
+  --fb-label: var(--muted-foreground);
+  --fb-note: oklch(0.205 0 0);
+  --fb-note-ring: oklch(1 0 0);
+  --fb-note-ink: oklch(0.985 0 0);
+  --fb-ghost: oklch(0.75 0.15 75 / 0.45);
+  --cd-line: var(--muted-foreground);
+  --cd-nut: var(--foreground);
+  --neck-window: oklch(0.205 0 0 / 0.1);
+  color-scheme: light;
+}
+[data-gt="practice"][data-mode="dark"] {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 0.1);
+  --input: oklch(1 0 0 / 0.15);
+  --ring: oklch(0.556 0 0);
+  --highlight: oklch(0.32 0.04 85);
+
+  --fb-wood: oklch(0.3 0.02 80);
+  --fb-inlay: oklch(0.38 0.02 80);
+  --fb-fret: oklch(0.55 0.01 80);
+  --fb-string: oklch(0.75 0.01 80);
+  --fb-capo: oklch(0.92 0 0);
+  --fb-note: oklch(0.92 0 0);
+  --fb-note-ring: oklch(0.145 0 0);
+  --fb-note-ink: oklch(0.145 0 0);
+  --neck-window: oklch(1 0 0 / 0.12);
+  color-scheme: dark;
+}
+
+/* ---------- Night session (dark only) ---------- */
+[data-gt="night"] {
+  --background: oklch(0.17 0.025 265);
+  --foreground: oklch(0.95 0.01 260);
+  --card: oklch(0.21 0.03 265);
+  --card-foreground: oklch(0.95 0.01 260);
+  --popover: oklch(0.21 0.03 265);
+  --popover-foreground: oklch(0.95 0.01 260);
+  --primary: oklch(0.82 0.15 78);
+  --primary-foreground: oklch(0.2 0.04 70);
+  --secondary: oklch(0.26 0.03 265);
+  --secondary-foreground: oklch(0.95 0.01 260);
+  --muted: oklch(0.25 0.03 265);
+  --muted-foreground: oklch(0.7 0.03 260);
+  --accent: oklch(0.26 0.03 265);
+  --accent-foreground: oklch(0.95 0.01 260);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(0.32 0.035 265);
+  --input: oklch(0.32 0.035 265);
+  --ring: oklch(0.82 0.15 78);
+  --highlight: oklch(0.32 0.06 75);
+  --font-display: var(--font-instrument), var(--font-geist-sans), sans-serif;
+
+  --fb-wood: oklch(0.13 0.015 265);
+  --fb-inlay: oklch(0.24 0.02 265);
+  --fb-fret: oklch(0.45 0.03 260);
+  --fb-string: oklch(0.75 0.02 260);
+  --fb-capo: oklch(0.82 0.15 78);
+  --fb-nut: #efe6d2; /* bone, the mock fallback */
+  --fb-label: var(--muted-foreground);
+  --fb-note: oklch(0.82 0.15 78);
+  --fb-note-ring: oklch(0.95 0.06 85);
+  --fb-note-ink: oklch(0.2 0.04 70);
+  --fb-ghost: oklch(0.82 0.15 78 / 0.18);
+  --cd-line: var(--muted-foreground);
+  --cd-nut: var(--foreground);
+  --neck-window: oklch(0.82 0.15 78 / 0.2);
+  color-scheme: dark;
+}
+[data-gt="night"] .fb-note-dot {
+  filter: drop-shadow(0 0 6px oklch(0.82 0.15 78 / 0.7));
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}

@@ -1,0 +1,73 @@
+/* Guitar Tutor themes. shadcn variable names + guitar tokens.
+   Select with <html data-gt="rosewood|practice|night" data-mode="light|dark">.
+   Night is dark-only; data-mode is ignored there. */
+:root {
+  --radius: 0.625rem;
+  --font-sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+}
+
+/* ---------- Rosewood ---------- */
+[data-gt="rosewood"] {
+  --background: oklch(.985 .004 75); --foreground: oklch(.22 .02 50);
+  --card: oklch(1 0 0); --muted: oklch(.955 .008 70); --muted-foreground: oklch(.52 .02 55);
+  --border: oklch(.91 .012 70); --primary: oklch(.62 .13 65); --primary-foreground: oklch(.99 .01 80);
+  --secondary: oklch(.955 .01 70); --ring: oklch(.62 .13 65); --highlight: oklch(.93 .06 80);
+  --font-display: "Bricolage Grotesque", Geist, sans-serif;
+  --fb-wood: oklch(.36 .06 40); --fb-inlay: oklch(.45 .05 45); --fb-fret: oklch(.8 .03 80);
+  --fb-string: oklch(.9 .02 80); --fb-capo: oklch(.22 .02 50); --fb-label: var(--muted-foreground);
+  --fb-note: oklch(.7 .14 70); --fb-note-ring: oklch(.99 .01 80); --fb-note-ink: oklch(.2 .03 60);
+  --fb-ghost: oklch(.7 .14 70 / .28); --cd-line: var(--muted-foreground); --cd-nut: var(--foreground);
+  --neck-window: oklch(.7 .14 70 / .22);
+  color-scheme: light;
+}
+[data-gt="rosewood"][data-mode="dark"] {
+  --background: oklch(.17 .012 50); --foreground: oklch(.95 .01 75);
+  --card: oklch(.21 .014 50); --muted: oklch(.26 .014 50); --muted-foreground: oklch(.72 .02 70);
+  --border: oklch(.32 .015 50); --primary: oklch(.78 .13 75); --primary-foreground: oklch(.2 .03 60);
+  --secondary: oklch(.26 .014 50); --highlight: oklch(.34 .05 70);
+  --fb-wood: oklch(.27 .04 40); --fb-inlay: oklch(.34 .04 40); --fb-note: oklch(.8 .14 75);
+  --fb-capo: oklch(.88 .02 75); --neck-window: oklch(.8 .14 75 / .22);
+  color-scheme: dark;
+}
+
+/* ---------- Practice room ---------- */
+[data-gt="practice"] {
+  --background: oklch(1 0 0); --foreground: oklch(.145 0 0);
+  --card: oklch(1 0 0); --muted: oklch(.97 0 0); --muted-foreground: oklch(.556 0 0);
+  --border: oklch(.922 0 0); --primary: oklch(.205 0 0); --primary-foreground: oklch(.985 0 0);
+  --secondary: oklch(.97 0 0); --ring: oklch(.708 0 0); --highlight: oklch(.95 .05 85);
+  --font-display: Geist, system-ui, sans-serif;
+  --fb-wood: oklch(.9 .045 85); --fb-inlay: oklch(.8 .05 80); --fb-fret: oklch(.7 .01 80);
+  --fb-string: oklch(.55 .01 80); --fb-capo: oklch(.205 0 0); --fb-label: var(--muted-foreground);
+  --fb-note: oklch(.205 0 0); --fb-note-ring: oklch(1 0 0); --fb-note-ink: oklch(.985 0 0);
+  --fb-ghost: oklch(.75 .15 75 / .45); --cd-line: var(--muted-foreground); --cd-nut: var(--foreground);
+  --neck-window: oklch(.205 0 0 / .1);
+  color-scheme: light;
+}
+[data-gt="practice"][data-mode="dark"] {
+  --background: oklch(.145 0 0); --foreground: oklch(.985 0 0);
+  --card: oklch(.205 0 0); --muted: oklch(.269 0 0); --muted-foreground: oklch(.708 0 0);
+  --border: oklch(1 0 0 / .1); --primary: oklch(.922 0 0); --primary-foreground: oklch(.205 0 0);
+  --secondary: oklch(.269 0 0); --highlight: oklch(.32 .04 85);
+  --fb-wood: oklch(.3 .02 80); --fb-inlay: oklch(.38 .02 80); --fb-fret: oklch(.55 .01 80);
+  --fb-string: oklch(.75 .01 80); --fb-capo: oklch(.92 0 0); --fb-note: oklch(.92 0 0);
+  --fb-note-ring: oklch(.145 0 0); --fb-note-ink: oklch(.145 0 0); --neck-window: oklch(1 0 0 / .12);
+  color-scheme: dark;
+}
+
+/* ---------- Night session (dark only) ---------- */
+[data-gt="night"] {
+  --background: oklch(.17 .025 265); --foreground: oklch(.95 .01 260);
+  --card: oklch(.21 .03 265); --muted: oklch(.25 .03 265); --muted-foreground: oklch(.7 .03 260);
+  --border: oklch(.32 .035 265); --primary: oklch(.82 .15 78); --primary-foreground: oklch(.2 .04 70);
+  --secondary: oklch(.26 .03 265); --ring: oklch(.82 .15 78); --highlight: oklch(.32 .06 75);
+  --font-display: "Instrument Sans", Geist, sans-serif;
+  --fb-wood: oklch(.13 .015 265); --fb-inlay: oklch(.24 .02 265); --fb-fret: oklch(.45 .03 260);
+  --fb-string: oklch(.75 .02 260); --fb-capo: oklch(.82 .15 78); --fb-label: var(--muted-foreground);
+  --fb-note: oklch(.82 .15 78); --fb-note-ring: oklch(.95 .06 85); --fb-note-ink: oklch(.2 .04 70);
+  --fb-ghost: oklch(.82 .15 78 / .18); --cd-line: var(--muted-foreground); --cd-nut: var(--foreground);
+  --neck-window: oklch(.82 .15 78 / .2);
+  color-scheme: dark;
+}
+[data-gt="night"] .fb-note-dot { filter: drop-shadow(0 0 6px oklch(.82 .15 78 / .7)); }

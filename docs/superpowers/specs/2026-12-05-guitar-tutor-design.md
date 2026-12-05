@@ -28,6 +28,8 @@ The repo holds a single-page practice tool for "Here Without You" (`index.html`,
 | Song storage | Files under `data/songs/<slug>/`. `data/` is git-ignored because imported tabs and lyrics are copyrighted. |
 | Design process | A design catalogue like hawksecure's: HTML mocks are locked before building, and the build is checked against them |
 | Naming | The songs home page is the **Library**. "Catalogue" means only the design catalogue. |
+| Themes | Three themes you switch in the top bar: **Rosewood** (warm, brass, rosewood board), **Practice room** (stock shadcn neutral, maple board) and **Night** (dark only, ink blue, glowing amber notes). Rosewood and Practice room also have light and dark. The choice is saved in the browser. |
+| Song page layout | Practice and Play-along merge into one **Play** view: the fretboard on top, the synced lyric sheet below. The tutor chat is the only side sheet. |
 
 ## Design catalogue
 
@@ -44,9 +46,11 @@ catalogue/
     tab-cursor.html     tab rows, chord labels, highlighted column, click-to-seek
     player-controls.html  play, step, tempo, loop, sound, count readout
   pages/
+    play.html           the song page's Play view, theme switcher and tutor sheet
     library.html
-    song.html           Practice, Lesson and Play-along tabs, plus the chat sheet
+    lesson.html
     import.html
+  vibe.html             the three theme directions side by side
 ```
 
 The process works like this. Before building a surface, open its locked mock and take exact values from it, including spacing, colours and motion. After building, open the mock next to the live page. Any difference counts as a defect. A surface marked 🚧 gets mocked and locked before any code is written for it.
@@ -68,7 +72,8 @@ data/songs/<slug>/
 - `meta`: `title`, `artist`, `instrument` (`acoustic` | `electric`), `categories` (from `fingerpicking`, `strumming`, `arpeggios`, `riffs`, `percussive`, `chord-melody`), `difficulty` (1–5), `tuning` (6 strings, low to high), `capo` (fret number), `key`, `bpm`, `source` (URL or file name), `importedAt`
 - `chords`: name to shape. A shape is `frets` (6 entries, `null` means muted), `fingers`, and an optional `barre`.
 - `riffs`: each has `id`, `name`, `rows` (6 tab strings, high e first), `chords` (name and column), and `slots` (16th notes per chord, so chord changes land on beats).
-- `sections`: each has `name` (Verse, Chorus…), an optional `riffId`, and `lines`. Each line has its `chords` (name and character position) and its `lyric`.
+- `sections`: each has `name` (Verse, Chorus…) and `lines`. Each line has its `chords` (name and character position), its `lyric`, and where it sits in the music: `riffId`, `pass` (which time through the song's riff order) and `fromSlot`/`toSlot`. That link lets the Play view keep the fretboard, the tab cursor and the lyric line on one timeline.
+- `arrangement`: the order riffs are played in for the whole song. Each entry has a `riffId` and a `dynamic` (`pp`, `p`, `mp`, `mf`, `f`, `ff`), for example intro and verses `mp`, chorus `f`. The import agent sets dynamics from the source or from the song's structure.
 
 Derived values stay out of the file. Note names, sounding pitch with the capo, and rhythm slots are computed in `src/lib/music/`.
 
@@ -84,11 +89,26 @@ Derived values stay out of the file. Note names, sounding pitch with the capo, a
 Each card shows title, artist, capo and key, plus category `Badge`s. Filtering runs on the client because the library is small.
 
 **Song** (`/songs/[slug]`): a header with title, artist, tuning, capo and key, then `Tabs`:
-- **Practice**: the riff trainer, chord shapes and song map, ported from v0
+- **Play**: the main practice view (below)
 - **Lesson**: `lesson.md` rendered, with a "Regenerate" button
-- **Play-along**: chords over lyrics with the current chord and its words highlighted, a big current-chord diagram, a next-chord preview, beat dots, tempo, bars per line, strum and click
+- **Chords & map**: chord shapes and the song map
 
 An "Ask the tutor" button opens the chat in a `Sheet`.
+
+**Play view** (mock: `catalogue/pages/play.html`, 🚧 until locked). A sticky stage holds, from top to bottom:
+- a part picker: "Whole song (follows lyrics)" or one riff on its own, which loops
+- the **full-neck strip**: all 15 frets, the riff's notes as faint dots, the current note bright, and a box showing which frets the big fretboard covers. Clicking the strip moves the box.
+- the **fretboard**, drawn 1:1 so it never shrinks. It looks like a real neck: wood grain, nickel frets spaced by the equal-temperament rule, pearl inlays, a bone nut, wound bronze G/D/A/E strings and plain B/e. **Fret numbers are real frets.** The capo is drawn as a padded clamp with a lever on its fret, frets behind it are dimmed, and open strings light up on the capo with their sounding note. The tab still counts from the capo, and the stage shows both ("fret 3 (tab 2)"). Chord diagrams draw the capo across its fret and move the shape up with it ("Am shape · capo 1"). The fretboard uses the `react-guitar` package (the user's choice), with its note names and per-theme react-guitar themes. `frets.from` is set to the capo fret so its counters show real fret numbers, and a capo graphic is drawn over that first column. The neck strip and chord diagrams are custom SVG.
+  - if the riff fits in frets 0–6, the board shows the nut, the capo and frets 1–5 (or up to the riff's highest fret)
+  - if the riff spans 7 frets or fewer higher up, the board shows just that span
+  - otherwise the board shows a 6-fret window that jumps to keep the current note in view
+  - the current chord's shape is shaded, the last note fades, and a slide shows as an arrow
+- the **tab strip** with its cursor, plus the current chord's diagram and the next chord's name
+- the **transport**: previous, play/pause, next; **Tap** tempo (tap 4 times on the beat); a tempo slider (15–140 bpm); **0.25× / 0.5× / 0.75× / 1×** speed buttons measured from the song's bpm; **Back to {song bpm}**, which shows only when the tempo has changed; a sound switch with **Both / Notes / Click only / Mute** ("Click only" keeps the metronome and the moving fretboard so you play the notes yourself); a **Natural feel** switch (on by default; below); a **Count-in** switch that clicks one bar before playback starts; **Loop**; and the count readout ("2 &", bar number)
+
+**Playback sound.** Notes are scheduled on the Web Audio clock one event ahead, and the screen follows. Dynamics work at two levels. Each arrangement entry's `dynamic` sets the overall volume (pp 0.5 up to ff 1.35, mf = 1). Within a bar, the downbeat is strongest, other beats a bit softer, and offbeats softest, with the thumb's bass notes slightly heavier. With Natural feel on, each note also gets a few milliseconds of timing drift, ±9% volume, ±4 cents of tuning, one of 4 recorded pluck variants, and a low-to-high roll when several strings sound together. A new note on a string cuts the previous note on that string. The metronome click is never humanised. Section labels and the stage show the current dynamic marking.
+
+Below the stage the lyric sheet scrolls. Each line shows its chords over its words. The current line is highlighted, the current chord's words go bold, past lines fade, and the sheet scrolls to keep the current line in view. Clicking a line moves the player there. Keyboard: Space plays or pauses, ← and → step one note, T taps the tempo.
 
 **Import** (`/import`, also opened as a `Dialog` from the Library): enter a URL or drop a PDF or image. Progress streams in as the agent works. You see a preview of the parsed song, then save it or discard it.
 
@@ -144,7 +164,7 @@ Ported into `src/lib/music/` and `src/components/player/`:
 
 ## Seed
 
-"Here Without You" ships as a hand-written `song.json` with chords, riffs and sections but no lyrics, in `seed/songs/here-without-you/`. On first run it gets copied into `data/`. Importing the Ultimate Guitar URL through the app adds the lyrics.
+The repo is public, so it never contains copyrighted tabs or lyrics. The app ships with **Capo Study No. 1**, an original fingerpicking study written for Guitar Tutor, in `seed/songs/capo-study-no-1/`. It uses capo 1, Am/F/G/C shapes, a slide, and *mp*/*f*/*mf* dynamics, so it exercises every player feature. On first run it gets copied into `data/`. Real songs, such as "Here Without You", come in through Import and stay in the git-ignored `data/` folder.
 
 ## Out of scope for v1
 

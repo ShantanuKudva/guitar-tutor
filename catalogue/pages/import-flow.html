@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en" data-gt="rosewood" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add a song · full flow · Guitar Tutor mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../_shared/themes.css">
+<style>
+/* Layout: stepper across the top, one step at a time (actor tag, title, the real screen, a "behind the scenes" note), architecture below. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{background:var(--background);color:var(--foreground)}
+body{margin:0;font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+code,.mono{font-family:var(--font-mono);font-size:12.5px}
+.mono{color:var(--muted-foreground)}
+h1{margin:0;font-family:var(--font-display);font-size:clamp(24px,4vw,32px);letter-spacing:-.02em;line-height:1.1}
+h2{margin:0;font-family:var(--font-display);font-size:22px;letter-spacing:-.015em}
+h3{margin:0;font-family:var(--font-display);font-size:17px}
+p{margin:0}
+.sub{color:var(--muted-foreground);max-width:72ch}
+
+/* atoms */
+.btn{height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;border-radius:calc(var(--radius) - 2px);border:1px solid transparent;font-weight:500;cursor:pointer;white-space:nowrap;background:transparent}
+.btn svg{width:16px;height:16px}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-outline{border-color:var(--border);background:var(--background)}
+.btn-sm{height:30px;padding:0 10px;font-size:13px}
+.seg{display:inline-flex;background:var(--muted);padding:3px;border-radius:var(--radius);gap:2px}
+.seg button{border:0;background:transparent;padding:4px 10px;border-radius:calc(var(--radius) - 3px);color:var(--muted-foreground);font-weight:500;font-size:13px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--background);color:var(--foreground);box-shadow:0 1px 2px rgb(0 0 0 / .1)}
+.badge{font-size:11.5px;font-weight:500;padding:1px 8px;border-radius:calc(var(--radius) - 4px);background:var(--secondary);white-space:nowrap}
+.badge.new{background:var(--primary);color:var(--primary-foreground)}
+.input{height:36px;width:100%;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--background);padding:0 12px}
+.label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground)}
+.field{display:grid;gap:6px}
+.field>span{font-size:13px;font-weight:500}
+
+/* header */
+.top{border-bottom:1px solid var(--border)}
+.top .wrap{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;padding-block:24px 18px}
+
+/* stepper */
+.stepper{display:flex;gap:6px;overflow-x:auto;padding-block:16px;scrollbar-width:thin}
+.st{flex:1 0 128px;display:grid;gap:4px;text-align:left;border:1px solid var(--border);background:var(--card);border-radius:var(--radius);padding:8px 10px;cursor:pointer}
+.st .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--muted);font-size:11px;font-weight:700}
+.st b{font-size:13px;font-weight:600;line-height:1.2}
+.st .who{font-size:11px;color:var(--muted-foreground)}
+.st[aria-current="step"]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.st[aria-current="step"] .n,.st.done .n{background:var(--primary);color:var(--primary-foreground)}
+
+/* step pane */
+.pane{display:grid;gap:14px;padding-block:6px 20px}
+.actor{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;justify-self:start}
+.actor::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.actor.you{background:color-mix(in oklab,var(--primary) 16%,transparent);color:var(--primary)}
+.actor.server{background:color-mix(in oklab,oklch(.6 .12 250) 16%,transparent);color:oklch(.55 .13 250)}
+.actor.claude{background:color-mix(in oklab,oklch(.62 .14 30) 16%,transparent);color:oklch(.58 .15 35)}
+[data-mode="dark"] .actor.server,[data-gt="night"] .actor.server{color:oklch(.75 .12 250)}
+[data-mode="dark"] .actor.claude,[data-gt="night"] .actor.claude{color:oklch(.78 .13 40)}
+.stage{background:var(--muted);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);padding:28px 20px;display:grid;place-items:center;min-height:360px;overflow:hidden}
+.behind{display:grid;grid-template-columns:auto 1fr;gap:10px;border-left:3px solid var(--primary);background:var(--card);padding:12px 14px;border-radius:0 var(--radius) var(--radius) 0;font-size:13.5px}
+.behind .t{font-weight:600}
+.behind ul{margin:4px 0 0;padding-left:18px;display:grid;gap:3px}
+.nav{display:flex;justify-content:space-between;gap:10px}
+
+/* mini app surfaces */
+.win{width:min(760px,100%);background:var(--background);border:1px solid var(--border);border-radius:calc(var(--radius) + 2px);box-shadow:0 18px 40px -18px rgb(0 0 0 / .35);overflow:hidden}
+.win-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)}
+.win-bar .logo{font-family:var(--font-display);font-weight:700}
+.grow{flex:1}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;padding:14px}
+.card{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);padding:12px;display:grid;gap:6px}
+.card h4{margin:0;font-family:var(--font-display);font-size:15px}
+.card .a{font-size:12.5px;color:var(--muted-foreground)}
+.card.hl{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 color-mix(in oklab,var(--primary) 50%,transparent)}50%{box-shadow:0 0 0 6px transparent}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+
+.dlg{width:min(520px,100%);background:var(--background);border:1px solid var(--border);border-radius:calc(var(--radius) + 4px);box-shadow:0 24px 50px -20px rgb(0 0 0 / .45);padding:20px;display:grid;gap:14px}
+.dlg header{display:grid;gap:2px}
+.dlg header p{color:var(--muted-foreground);font-size:13px}
+.dlg footer{display:flex;justify-content:flex-end;gap:8px}
+.drop{border:1.5px dashed var(--border);border-radius:var(--radius);padding:18px;text-align:center;color:var(--muted-foreground);font-size:13px;display:grid;gap:4px}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted-foreground);font-size:12px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--border)}
+
+.steps{display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:start;font-size:13.5px}
+.steps .ic{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700}
+.steps .ok .ic{background:var(--primary);color:var(--primary-foreground)}
+.steps .run .ic{border:2px solid var(--primary);border-top-color:transparent;animation:spin .9s linear infinite}
+.steps .todo .ic{border:1.5px solid var(--border)}
+.steps .todo{color:var(--muted-foreground)}
+.steps .warn .ic{background:oklch(.8 .14 80);color:oklch(.25 .05 70)}
+.steps small{display:block;color:var(--muted-foreground);font-size:12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.steps .run .ic{animation:none}}
+.progress{height:6px;border-radius:99px;background:var(--muted);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--primary);border-radius:99px}
+.log{font-family:var(--font-mono);font-size:12px;line-height:1.55;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;white-space:pre-wrap;color:var(--muted-foreground);max-height:210px;overflow:auto}
+.log b{color:var(--foreground);font-weight:600}
+.log .bad{color:oklch(.6 .19 27)}
+.log .good{color:var(--primary)}
+
+.loop{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;width:min(760px,100%)}
+@media (max-width:640px){.loop{grid-template-columns:1fr}.loop .arw{transform:rotate(90deg);justify-self:center}}
+.node{background:var(--background);border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:grid;gap:4px;text-align:center}
+.node b{font-family:var(--font-display);font-size:15px}
+.node small{color:var(--muted-foreground);font-size:12px}
+.node.claude{border-color:oklch(.62 .14 30 / .6)}
+.arw{color:var(--muted-foreground);font-size:18px;text-align:center;line-height:1.1}
+.arw small{display:block;font-size:10.5px;font-family:var(--font-mono)}
+
+.review{width:min(820px,100%);display:grid;grid-template-columns:1.1fr .9fr;gap:12px}
+@media (max-width:760px){.review{grid-template-columns:1fr}}
+.rv{background:var(--background);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:10px;align-content:start;min-width:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv dt{color:var(--muted-foreground)}
+.kv dd{margin:0;font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.alert{display:grid;grid-template-columns:auto 1fr;gap:10px;border:1px solid oklch(.8 .14 80 / .7);background:color-mix(in oklab,oklch(.85 .13 85) 18%,var(--background));border-radius:var(--radius);padding:10px 12px;font-size:13px}
+.alert.err{border-color:oklch(.6 .19 27 / .6);background:color-mix(in oklab,oklch(.6 .19 27) 10%,var(--background))}
+.alert b{display:block}
+.tree{font-family:var(--font-mono);font-size:12.5px;white-space:pre;line-height:1.6;color:var(--muted-foreground);overflow-x:auto}
+.tree b{color:var(--foreground)}
+.lesson{font-size:13.5px;display:grid;gap:8px}
+.lesson h5{margin:0;font-size:14px;font-family:var(--font-display)}
+.lesson ul{margin:0;padding-left:18px}
+
+.chat{width:min(420px,100%);background:var(--background);border:1px solid var(--border);border-radius:var(--radius);display:grid;gap:10px;padding:14px}
+.msg{padding:9px 11px;border-radius:var(--radius);font-size:13px;max-width:92%}
+.msg.me{justify-self:end;background:var(--primary);color:var(--primary-foreground)}
+.msg.ai{background:var(--muted)}
+.playthumb{width:min(760px,100%);display:grid;grid-template-columns:1.4fr 1fr;gap:12px}
+@media (max-width:760px){.playthumb{grid-template-columns:1fr}}
+.playthumb svg{width:100%;height:auto;display:block}
+
+/* architecture */
+.arch{padding-block:30px 60px;display:grid;gap:16px;border-top:1px solid var(--border)}
+.archgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:stretch}
+@media (max-width:860px){.archgrid{grid-template-columns:1fr 1fr}}
+@media (max-width:520px){.archgrid{grid-template-columns:1fr}}
+.col{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:8px;align-content:start}
+.col h3{display:flex;gap:8px;align-items:center}
+.col ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13px}
+.col code{font-size:12px}
+.flowline{font-family:var(--font-mono);font-size:12.5px;white-space:pre;overflow-x:auto;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;line-height:1.6;color:var(--muted-foreground)}
+.flowline b{color:var(--foreground)}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <div>
+    <div class="label">Guitar Tutor · flow mock</div>
+    <h1>Add a song, from link to practice</h1>
+    <p class="sub">You give Guitar Tutor a tab link, a PDF or a photo. It reads the sheet, has Claude turn it into a song and a lesson, lets you check the result, then opens it for practice. Click a step or use Back / Next (← →). The note under each screen says what happens behind it.</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="Path" id="pathSeg"><button data-path="ok" aria-pressed="true">Works</button><button data-path="fail" aria-pressed="false">Import fails</button></div>
+    <div class="seg" role="group" aria-label="Theme" id="themeSeg"><button data-theme="rosewood" aria-pressed="true">Rosewood</button><button data-theme="practice" aria-pressed="false">Practice</button><button data-theme="night" aria-pressed="false">Night</button></div>
+  </div>
+</div></div>
+
+<div class="wrap">
+  <nav class="stepper" id="stepper" aria-label="Steps"></nav>
+  <div id="panes"></div>
+  <div class="nav"><button class="btn btn-outline" id="back">← Back</button><button class="btn btn-primary" id="next">Next →</button></div>
+</div>
+
+<!-- ============ step templates ============ -->
+<template data-step data-title="Open Import" data-who="You" data-actor="you">
+  <span class="actor you">You · Library</span>
+  <h2>Start from the Library</h2>
+  <p class="sub">Import sits in the top bar on every page, so a new song is always one click away.</p>
+  <div class="stage"><div class="win">
+    <div class="win-bar"><span class="logo">Guitar Tutor</span><span class="grow"></span><input class="input" style="width:220px" placeholder="Search songs" aria-label="Search"><button class="btn btn-primary btn-sm pulse">+ Import song</button></div>
+    <div class="cards">
+      <div class="card"><h4>Blackbird</h4><span class="a">The Beatles</span><div class="chips"><span class="badge">Fingerpicking</span></div></div>
+      <div class="card"><h4>Wonderwall</h4><span class="a">Oasis</span><div class="chips"><span class="badge">Strumming</span></div></div>
+      <div class="card"><h4>Here Without You</h4><span class="a">3 Doors Down · seed, no lyrics</span><div class="chips"><span class="badge">Fingerpicking</span></div></div>
+    </div>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>The Library reads every <code>data/songs/*/song.json</code> on the server and checks each one against the song schema. A file that fails shows as a broken card instead of crashing the page.</div></div>
+</template>
+
+<template data-step data-title="Give it a sheet" data-who="You" data-actor="you">
+  <span class="actor you">You · Import dialog</span>
+  <h2>Paste a link, or drop a PDF or photo</h2>
+  <p class="sub">One box for links and one drop zone for files. You can type the instrument, but Claude fills it in if you don't.</p>
+  <div class="stage"><div class="dlg" role="dialog" aria-label="Import a song">
+    <header><h3>Import a song</h3><p>Guitar Tutor reads the sheet and builds a practice page and a lesson.</p></header>
+    <label class="field"><span>Tab page link</span><input class="input" value="https://tabs.ultimate-guitar.com/tab/3-doors-down/here-without-you-tabs-92688" aria-label="Link"></label>
+    <div class="or">or</div>
+    <div class="drop">📄 Drop a PDF or a photo of a sheet<br><span style="font-size:12px">PDF, JPG, PNG, HEIC · up to 20 MB</span></div>
+    <label class="field"><span>Instrument</span><div class="seg"><button aria-pressed="true">Acoustic</button><button aria-pressed="false" disabled title="Coming later">Electric · soon</button></div></label>
+    <footer><button class="btn btn-outline">Cancel</button><button class="btn btn-primary">Import</button></footer>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>
+    <ul><li><code>POST /api/import</code> creates an import id and saves what you gave it to <code>data/imports/&lt;id&gt;/source/</code> before anything else happens, so nothing is lost if a later step fails.</li>
+    <li>The browser opens an event stream (<code>GET /api/import/&lt;id&gt;/events</code>) and shows progress as it arrives.</li></ul></div></div>
+</template>
+
+<template data-step data-title="Read the sheet" data-who="Server" data-actor="server">
+  <span class="actor server">Server · reading the source</span>
+  <h2>Get the tab out of the page</h2>
+  <p class="sub">The first progress step. Each source type gets the reader that works best for it.</p>
+  <div class="stage"><div class="dlg">
+    <header><h3>Importing…</h3><p>Here Without You · ultimate-guitar.com</p></header>
+    <div class="progress"><i style="width:22%"></i></div>
+    <ul class="steps">
+      <li class="ok"><span class="ic">✓</span><div>Saved the link<small>data/imports/7f2c/source/url.txt</small></div><span class="mono">0.1s</span></li>
+      <li class="run"><span class="ic"></span><div>Reading the tab<small>Found tab data in the page (js-store), 6.4 KB of tab text</small></div><span class="mono">…</span></li>
+      <li class="todo"><span class="ic"></span><div>Building the song</div><span></span></li>
+      <li class="todo"><span class="ic"></span><div>Writing the lesson</div><span></span></li>
+    </ul>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes, three readers</div>
+    <ul><li><b>Ultimate Guitar link:</b> the server fetches the HTML itself and pulls the tab text out of the page's <code>js-store</code> JSON (<code>data-content</code>). A plain web fetch gets an empty page because the site draws the tab with JavaScript. Covered by a unit test against a saved page.</li>
+    <li><b>Any other link:</b> passed to Claude, which reads it with its <code>WebFetch</code> tool.</li>
+    <li><b>PDF or photo:</b> passed to Claude, which opens it with its <code>Read</code> tool, limited to this import's folder.</li></ul></div></div>
+</template>
+
+<template data-step data-title="Claude builds the song" data-who="Claude" data-actor="claude">
+  <span class="actor claude">Claude · Agent SDK</span>
+  <h2>Turn the tab into song data, checked against the schema</h2>
+  <p class="sub">Claude doesn't write files. It hands the song to a <code>save_song</code> tool, and the tool only accepts data that fits the schema. If anything's wrong, Claude gets the exact errors and fixes them. It gets 3 attempts.</p>
+  <div class="stage" style="gap:16px">
+    <div class="loop">
+      <div class="node claude"><b>Claude</b><small>reads the tab, decides chords, riffs, rhythm, sections, dynamics</small></div>
+      <div class="arw">→<small>save_song(song)</small></div>
+      <div class="node"><b>save_song tool</b><small>in-process MCP tool, input = zod song schema</small></div>
+      <div class="arw">→<small>validate</small></div>
+      <div class="node"><b>data/imports/7f2c/song.json</b><small>written only when valid</small></div>
+    </div>
+    <div class="log" style="width:min(760px,100%)"><b>attempt 1</b>  save_song(…)
+<span class="bad">✗ riffs[2].slots: chord slots add up to 18, expected a whole number of beats (multiple of 4)</span>
+<span class="bad">✗ sections[1].lines[3].toSlot: 70 is past the end of riff "intro" (64)</span>
+<b>attempt 2</b>  save_song(…)
+<span class="good">✓ valid · 4 chords · 4 riffs · 3 sections · 14 lines · arrangement of 7 · categories: fingerpicking, arpeggios · difficulty 2</span></div>
+  </div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>
+    <ul><li><code>importSong()</code> in <code>src/lib/tutor/import.ts</code> calls the Agent SDK's <code>query()</code> with only <code>save_song</code>, <code>WebFetch</code> and <code>Read</code> allowed. There's no shell and no file writes.</li>
+    <li>The SDK runs on your Claude Code login, with <code>ANTHROPIC_API_KEY</code> as an optional fallback.</li>
+    <li>The system prompt explains the schema, the 16th-note slot rule, how to mark slides, and how to pick categories, difficulty and dynamics.</li>
+    <li>Each tool call shows up live in the progress list.</li></ul></div></div>
+</template>
+
+<template data-step data-title="Claude writes the lesson" data-who="Claude" data-actor="claude">
+  <span class="actor claude">Claude · Agent SDK</span>
+  <h2>Write a lesson from the finished song</h2>
+  <p class="sub">A second, separate call. It reads the checked <code>song.json</code>, not the raw tab, so the lesson always matches what the player shows.</p>
+  <div class="stage"><div class="dlg" style="width:min(600px,100%)">
+    <header><h3>Importing…</h3><p>Here Without You</p></header>
+    <div class="progress"><i style="width:82%"></i></div>
+    <ul class="steps">
+      <li class="ok"><span class="ic">✓</span><div>Read the tab</div><span class="mono">0.6s</span></li>
+      <li class="ok"><span class="ic">✓</span><div>Built the song<small>2 attempts · fixed 2 schema errors</small></div><span class="mono">38s</span></li>
+      <li class="run"><span class="ic"></span><div>Writing the lesson</div><span class="mono">…</span></li>
+    </ul>
+    <div class="rv lesson">
+      <h5>Techniques in this song</h5>
+      <ul><li>Fingerpicked arpeggios: thumb on the bass string, fingers on G, B and e</li><li>A slide from fret 1 to 3 on the B string at the end of the verse riff</li><li>Partial F shape: no full barre needed</li></ul>
+      <h5>Practice plan</h5>
+      <ul><li>Day 1–2: the Am bar alone at 0.5× until it rings evenly</li><li>Day 3: add F and G, loop the intro riff</li><li>Day 4+: play along with the whole song at 0.75×, then 1×</li></ul>
+    </div>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>The lesson is saved as <code>lesson.md</code> next to the song. You can regenerate it later from the song's Lesson tab without importing again.</div></div>
+</template>
+
+<template data-step data-title="Check it" data-who="You" data-actor="you">
+  <span class="actor you">You · review</span>
+  <h2>Check what Claude found before it goes in the Library</h2>
+  <p class="sub">Anything Claude had to guess is flagged. You can fix the details here, preview the first riff, or throw the import away.</p>
+  <div class="stage"><div class="review">
+    <div class="rv">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><div><h3>Here Without You</h3><span class="mono">3 Doors Down · from ultimate-guitar.com</span></div><button class="btn btn-outline btn-sm">▶ Preview riff</button></div>
+      <dl class="kv">
+        <dt>Tuning</dt><dd>E A D G B E (standard)</dd>
+        <dt>Capo</dt><dd>1st fret, sounds in B♭m</dd>
+        <dt>Tempo</dt><dd>72 bpm <span class="badge">estimated</span></dd>
+        <dt>Chords</dt><dd><div class="chips"><span class="badge">Am</span><span class="badge">G</span><span class="badge">F</span><span class="badge">C</span></div></dd>
+        <dt>Riffs</dt><dd>Intro/verse · Chorus C G Am · Chorus F G · Chorus ending</dd>
+        <dt>Sections</dt><dd>Intro, Verse ×2, Chorus ×3, Bridge · lyrics on 24 lines</dd>
+        <dt>Dynamics</dt><dd><i>mp</i> verses · <i>f</i> chorus · <i>mf</i> ending</dd>
+      </dl>
+    </div>
+    <div class="rv">
+      <label class="field"><span>Categories</span><div class="chips"><span class="badge new">Fingerpicking ✕</span><span class="badge new">Arpeggios ✕</span><span class="badge">+ add</span></div></label>
+      <label class="field"><span>Difficulty</span><div class="seg"><button aria-pressed="false">1</button><button aria-pressed="true">2</button><button aria-pressed="false">3</button><button aria-pressed="false">4</button><button aria-pressed="false">5</button></div></label>
+      <div class="alert"><span>⚠︎</span><div><b>Tempo wasn't in the tab</b>Claude estimated 72 bpm from the song. Tap along to check it.</div></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-outline">Discard</button><button class="btn btn-primary">Save to Library</button></div>
+    </div>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>Nothing is in the Library yet. The song still sits in <code>data/imports/7f2c/</code>. Your edits are checked against the same schema when you save.</div></div>
+</template>
+
+<template data-step data-title="In the Library" data-who="You" data-actor="you">
+  <span class="actor you">You · Library</span>
+  <h2>The song lands in the Library</h2>
+  <p class="sub">It shows up first with a New badge, and the filters and search already know its categories.</p>
+  <div class="stage"><div class="win">
+    <div class="win-bar"><span class="logo">Guitar Tutor</span><span class="grow"></span><input class="input" style="width:220px" placeholder="Search songs" aria-label="Search"><button class="btn btn-primary btn-sm">+ Import song</button></div>
+    <div class="cards">
+      <div class="card hl"><div style="display:flex;justify-content:space-between"><h4>Here Without You</h4><span class="badge new">New</span></div><span class="a">3 Doors Down · capo 1 · B♭m</span><div class="chips"><span class="badge">Fingerpicking</span><span class="badge">Arpeggios</span></div></div>
+      <div class="card"><h4>Blackbird</h4><span class="a">The Beatles</span><div class="chips"><span class="badge">Fingerpicking</span></div></div>
+      <div class="card"><h4>Wonderwall</h4><span class="a">Oasis</span><div class="chips"><span class="badge">Strumming</span></div></div>
+    </div>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>
+    <div class="tree"><b>data/songs/here-without-you/</b>
+  song.json     the checked song
+  lesson.md     the lesson
+  chat.json     tutor history (empty for now)
+  source/       the original page text, kept for re-imports</div>
+    <span class="mono">data/ is git-ignored. Your imported tabs and lyrics stay on this Mac.</span></div></div>
+</template>
+
+<template data-step data-title="Practise + ask" data-who="You + Claude" data-actor="you">
+  <span class="actor you">You · Song › Play</span>
+  <h2>Practise, and ask the tutor when you're stuck</h2>
+  <p class="sub">The Play view (its own locked mock) runs the fretboard, tab and lyrics on one timeline. The tutor opens in a side sheet and already knows this song.</p>
+  <div class="stage"><div class="playthumb">
+    <div class="rv"><span class="label">Play · Intro / verse riff · <i>mp</i></span><svg id="thumbBoard" role="img" aria-label="Fretboard"></svg><span class="mono">▶ Play · 0.5× · Click only · Count-in</span></div>
+    <div class="chat">
+      <span class="actor claude">Claude · tutor</span>
+      <div class="msg me">How do I keep the Am bar even?</div>
+      <div class="msg ai">Anchor your thumb on the A string and let it alternate with your fingers. Practise the bar at 0.5× with Click only, so you hear whether each note lands on the click.</div>
+    </div>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div><code>askTutor()</code> runs <code>query()</code> with the song and lesson as context and no tools. It resumes the song's saved Agent SDK session, so the conversation carries on between visits. History goes to <code>chat.json</code>.</div></div>
+</template>
+
+<!-- failure path replaces step 4 onward -->
+<template data-fail data-title="Import fails" data-who="Server" data-actor="server">
+  <span class="actor server">Server · import failed</span>
+  <h2>When an import fails, nothing is lost</h2>
+  <p class="sub">For example, the page needs a login, the photo is too blurry, or Claude still breaks the schema after 3 attempts.</p>
+  <div class="stage"><div class="dlg">
+    <header><h3>Couldn't import this song</h3><p>Here Without You · photo of a printed tab</p></header>
+    <ul class="steps">
+      <li class="ok"><span class="ic">✓</span><div>Saved the photo</div><span class="mono">0.2s</span></li>
+      <li class="warn"><span class="ic">!</span><div>Building the song<small>3 attempts · tab lines on the right edge were cut off in the photo</small></div><span class="mono">51s</span></li>
+    </ul>
+    <div class="alert err"><span>✕</span><div><b>The tab is cut off on the right</b>Claude could read the chords but not the end of each riff line. Take the photo again with the whole page in frame, or import a link to the same tab.</div></div>
+    <footer><button class="btn btn-outline">Close</button><button class="btn btn-outline">Try another file</button><button class="btn btn-primary">Retry</button></footer>
+  </div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>The import folder moves to <code>data/imports/failed/7f2c/</code> with the source and the last error. Retry runs the same import again from the saved source. If you're not signed in to Claude, this screen says to run <code>claude login</code> instead.</div></div>
+</template>
+
+<!-- ============ architecture ============ -->
+<section class="wrap arch" aria-labelledby="archh">
+  <div><div class="label">How it fits together</div><h2 id="archh">One Next.js app on your Mac</h2><p class="sub">Pages run in the browser. Route handlers run on the local Next.js server and are the only part that calls Claude or touches the song files.</p></div>
+  <div class="archgrid">
+    <div class="col"><h3><span class="actor you" style="padding:2px 8px">Browser</span></h3><ul><li>Library <code>/</code></li><li>Song <code>/songs/[slug]</code>: Play, Lesson, Chords &amp; map</li><li>Import dialog</li><li>Tutor sheet</li><li>Sound engine (Web Audio)</li></ul></div>
+    <div class="col"><h3><span class="actor server" style="padding:2px 8px">Route handlers</span></h3><ul><li><code>POST /api/import</code></li><li><code>GET /api/import/[id]/events</code> (SSE)</li><li><code>POST /api/import/[id]/save</code></li><li><code>POST /api/songs/[slug]/lesson</code></li><li><code>POST /api/songs/[slug]/tutor</code> (streamed)</li></ul></div>
+    <div class="col"><h3><span class="actor claude" style="padding:2px 8px">src/lib/tutor</span></h3><ul><li><code>importSong()</code>: Agent SDK <code>query()</code> + <code>save_song</code></li><li><code>writeLesson()</code></li><li><code>askTutor()</code>: resumes the song's session</li><li>auth check: Claude Code login or <code>ANTHROPIC_API_KEY</code></li></ul></div>
+    <div class="col"><h3><span class="badge">data/ (git-ignored)</span></h3><ul><li><code>songs/&lt;slug&gt;/song.json</code></li><li><code>lesson.md</code>, <code>chat.json</code>, <code>source/</code></li><li><code>imports/&lt;id&gt;/</code> while importing</li><li><code>imports/failed/&lt;id&gt;/</code></li></ul></div>
+  </div>
+  <div class="flowline"><b>Import</b>   dialog ─POST─▶ /api/import ─▶ save source ─▶ read (UG extractor | WebFetch | Read)
+         ─▶ <b>Claude</b> query() ⇄ save_song (zod, ≤3 attempts) ─▶ <b>Claude</b> writeLesson()
+         ─▶ SSE progress ─▶ review ─POST─▶ /save ─▶ data/songs/&lt;slug&gt;/
+<b>Practise</b> /songs/[slug] ─▶ song.json ─▶ Play view (fretboard · tab · lyrics · Web Audio)
+<b>Ask</b>      tutor sheet ─POST─▶ /api/songs/[slug]/tutor ─▶ <b>Claude</b> query(resume) ─stream─▶ sheet</div>
+</section>
+
+<script src="../_shared/music.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
+  try { root.dataset.mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch (e) {}
+  $("themeSeg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; root.dataset.gt = b.dataset.theme; [...$("themeSeg").children].forEach((x) => x.setAttribute("aria-pressed", x === b)); };
+
+  const okSteps = [...document.querySelectorAll("template[data-step]")];
+  const failStep = document.querySelector("template[data-fail]");
+  let path = "ok", cur = 0;
+  const steps = () => (path === "ok" ? okSteps : [...okSteps.slice(0, 3), failStep]);
+
+  function build() {
+    const list = steps();
+    $("stepper").innerHTML = "";
+    $("panes").innerHTML = "";
+    list.forEach((t, i) => {
+      const b = document.createElement("button");
+      b.className = "st";
+      b.innerHTML = `<span class="n">${i + 1}</span><b>${t.dataset.title}</b><span class="who">${t.dataset.who}</span>`;
+      b.onclick = () => show(i);
+      $("stepper").appendChild(b);
+      const pane = document.createElement("section");
+      pane.className = "pane"; pane.hidden = true;
+      pane.appendChild(t.content.cloneNode(true));
+      $("panes").appendChild(pane);
+    });
+    const thumb = document.getElementById("thumbBoard");
+    if (thumb) GT.fretboard(thumb, { capo: 1, ghost: "Am", notes: [{ s: 2, f: 2 }], prev: [{ s: 3, f: 2 }], fretWidth: 80 });
+    show(Math.min(cur, list.length - 1));
+  }
+  function show(i) {
+    cur = i;
+    const btns = [...$("stepper").children], panes = [...$("panes").children];
+    btns.forEach((b, k) => { b.toggleAttribute("aria-current", k === i); if (k === i) b.setAttribute("aria-current", "step"); b.classList.toggle("done", k < i); });
+    panes.forEach((p, k) => (p.hidden = k !== i));
+    $("back").disabled = i === 0;
+    $("next").disabled = i === panes.length - 1;
+    btns[i].scrollIntoView({ block: "nearest", inline: "center" });
+  }
+  $("back").onclick = () => cur > 0 && show(cur - 1);
+  $("next").onclick = () => cur < steps().length - 1 && show(cur + 1);
+  $("pathSeg").onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    path = b.dataset.path; [...$("pathSeg").children].forEach((x) => x.setAttribute("aria-pressed", x === b));
+    if (path === "fail") cur = 3;
+    build();
+  };
+  document.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") $("next").click(); if (e.key === "ArrowLeft") $("back").click(); });
+  build();
+})();
+</script>
+</body>
+</html>
