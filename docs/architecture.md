@@ -17,6 +17,7 @@ The app has four parts, and data moves between them in one direction.
 | `POST /api/import/[id]/save` | Saves the reviewed song. Returns `{ slug }`. |
 | `POST /api/songs/[slug]/lesson` | Writes a new `lesson.md` for a saved song. |
 | `POST /api/songs/[slug]/tutor` | Sends one tutor message and streams the reply as server-sent events. |
+| `GET`, `PUT`, `DELETE /api/songs/[slug]/sync` | Reads, saves or removes the song's `sync.json`. GET returns `{ sync }`, with `null` when there is none. |
 
 Server components also read songs through `src/lib/song/store.ts` to render the Library and song pages.
 
@@ -35,6 +36,7 @@ data/
   songs/<slug>/song.json
   songs/<slug>/lesson.md
   songs/<slug>/chat.json    { sessionId, messages }
+  songs/<slug>/sync.json    line start times against the recording
   songs/<slug>/source/
   imports/<id>/             an import in progress
   imports/failed/<id>/      a failed import, plus error.txt
@@ -46,16 +48,25 @@ On first run `ensureSeeded()` copies `seed/songs/*` into `data/songs/` and write
 
 An import is a job in an in-memory map in `src/lib/tutor/jobs.ts`. The map lives on `globalThis`, so it survives dev hot reloads. The map drops finished jobs after an hour. Their files stay on disk.
 
-1. **Save.** `POST /api/import` creates a 12-character job id and writes the input to `data/imports/<id>/` before anything else runs. A link is saved as text. A file keeps its bytes. PDF, JPG, PNG and HEIC files up to 20 MB are accepted.
+1. **Save.** `POST /api/import` creates a 12-character job id and writes the input to `data/imports/<id>/` before anything else runs. A link is saved as text. A file keeps its bytes. Files up to 20 MB are accepted: PDF, JPG, PNG and HEIC, Guitar Pro (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp7`) and MusicXML (`.xml`, `.musicxml`, `.mxl`).
 2. **Read.** The server picks a reader for the source.
    - For an `ultimate-guitar.com` link, the server fetches the page itself. `extractUltimateGuitar()` finds the `.js-store` element, decodes its `data-content` JSON, and reads `store.page.data.tab_view.wiki_tab.content` plus the title, artist, capo, tuning and key. A plain web fetch gets an empty page because the site draws the tab with JavaScript. The extracted text goes into the prompt, and Claude gets no built-in tools.
    - Any other link goes to Claude with the `WebFetch` tool.
    - A PDF or image goes to Claude with the `Read` tool. The query's `cwd` is the job folder.
+   - A Guitar Pro or MusicXML file takes its own path, described in [Guitar Pro and MusicXML path](#guitar-pro-and-musicxml-path). The server reads and builds the song itself.
 3. **Build.** Claude runs with an in-process MCP server named `gt` that exposes one tool, `save_song`. Its input is `{ song }`. The handler validates the song with `SongSchema.safeParse`. On failure it returns the formatted errors as an `isError` result, one per line, for example `riffs[2].slots: chord slots add up to 18, expected a multiple of 4`. Claude fixes exactly those problems and calls again. It gets at most 3 attempts. The system prompt in `importSystemPrompt()` explains the schema, the 16th-note slot rule, how to write slides, and how to pick categories, difficulty and dynamics.
 4. **Lesson.** `writeLesson()` runs a second query with no tools. It reads the checked song, not the raw tab, so the lesson always matches what the player shows. The lesson has three sections: Techniques, Section by section, and Practice plan with a tempo on every step.
 5. **Draft.** The job emits a `draft` event with the song, the lesson and any warnings. Nothing is in the Library yet.
 6. **Review.** The browser shows the draft. Fields Claude guessed are listed in `meta.estimated` and shown as flags. You can edit them or discard the import.
 7. **Save.** `POST /api/import/[id]/save` validates the edited song against the same schema, writes `song.json` and `lesson.md` to `data/songs/<slug>/`, and moves the import folder to `source/`. The slug comes from `slugify(title, artist)`.
+
+### Guitar Pro and MusicXML path
+
+`runImport()` checks the file name with `isScoreFile()` from `src/lib/import/guitarpro.ts`. A match skips the agent build and runs these steps instead:
+
+1. **Read** ("Reading the Guitar Pro file" or "Reading the MusicXML file"). `loadScore()` parses the bytes with alphaTab's `ScoreLoader.loadScoreFromBytes()` on the server. The step detail names the track, bar count, tempo and time signature, for example `Acoustic Guitar · 4 bars · 80 bpm · 4/4`. A file alphaTab can't read fails here, and the error is not retryable.
+2. **Build.** `convertScore()` turns the score into a song on the strict 16th-note grid, with no Claude call for the music. The rules are in [song-format.md](song-format.md#guitar-pro-and-musicxml-imports). Then `pickCategories()` makes one short Claude call that only picks the categories and the difficulty. It sends a compact summary with tempo, chords, note density and the first riff's tab, but no lyrics. If that call fails, the importer keeps its own guess and adds a warning.
+3. **Lesson** and **Draft** run as for every other import. The warnings list what was rounded or worked out, and which track was used when the file has more than one. With several tracks, the draft also carries `track`, which the review screen shows next to the source.
 
 If a step fails, the import folder moves to `data/imports/failed/<id>/` with an `error.txt`, and the job emits an `error` event. Retry runs the import again from the saved source. An auth failure shows the sign-in message instead.
 
@@ -93,7 +104,7 @@ type ImportEvent =
   | { type: "step"; step: "save" | "read" | "build" | "lesson";
       status: "running" | "ok" | "warn" | "error";
       label: string; detail?: string; ms?: number }
-  | { type: "draft"; song: Song; lesson: string; warnings: string[] }
+  | { type: "draft"; song: Song; lesson: string; warnings: string[]; track?: string }
   | { type: "error"; message: string; retryable: boolean }
   | { type: "done" };
 ```
@@ -170,6 +181,7 @@ Every Claude call goes through `runAgent()` in `src/lib/tutor/agent.ts`, which a
 | Import, Ultimate Guitar link | `claude-opus-5-5` | `[]` | `save_song` | MCP server `gt` |
 | Import, other link | `claude-opus-5-5` | `["WebFetch"]` | `WebFetch`, `save_song` | MCP server `gt` |
 | Import, PDF or image | `claude-opus-5-5` | `["Read"]` | `Read`, `save_song` | MCP server `gt`, `cwd` = job folder |
+| Import, Guitar Pro or MusicXML: categories and difficulty | `claude-opus-5-5` | `[]` | `[]` | `maxTurns: 1`, JSON output, not persisted |
 | Lesson | `claude-opus-5-5` | `[]` | `[]` | `maxTurns: 1`, not persisted |
 | Tutor | `claude-opus-5-5` | `[]` | the six `mcp__ui__*` tools | `resume`, `maxTurns: 6` |
 | Topic guard | `claude-haiku-5-5` | `[]` | `[]` | `maxTurns: 1`, JSON output, not persisted |

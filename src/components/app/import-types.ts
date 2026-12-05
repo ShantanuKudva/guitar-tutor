@@ -14,7 +14,13 @@ export type ImportStepEvent = {
   ms?: number;
 };
 
-export type ImportDraft = { song: Song; lesson: string; warnings: string[] };
+export type ImportDraft = {
+  song: Song;
+  lesson: string;
+  warnings: string[];
+  /** Guitar Pro / MusicXML files with several tracks: the track the song was built from. */
+  track?: string;
+};
 export type ImportDraftEvent = { type: "draft" } & ImportDraft;
 export type ImportFailure = { message: string; retryable: boolean };
 export type ImportErrorEvent = { type: "error" } & ImportFailure;

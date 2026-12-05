@@ -30,15 +30,29 @@ If Claude isn't signed in, the app shows a banner that tells you to run `claude 
 
 ## How importing works
 
-1. You paste a link, or drop a PDF or image of up to 20 MB, into the Import dialog.
+1. You paste a link, or drop a file of up to 20 MB into the Import dialog: a PDF, a photo, a Guitar Pro file (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp7`) or a MusicXML file (`.xml`, `.musicxml`, `.mxl`).
 2. The server saves the input under `data/imports/<id>/` before doing anything else.
-3. The server reads the source. For an Ultimate Guitar link it fetches the page itself and pulls the tab text out of the page's embedded JSON. Other links go to Claude's WebFetch tool. PDFs and photos go to Claude's Read tool, limited to the import folder.
+3. The server reads the source. For an Ultimate Guitar link it fetches the page itself and pulls the tab text out of the page's embedded JSON. Other links go to Claude's WebFetch tool. PDFs and photos go to Claude's Read tool, limited to the import folder. The server parses Guitar Pro and MusicXML files itself with alphaTab, as described below.
 4. Claude builds the song and hands it to a `save_song` tool. The tool checks it against the song schema and sends back exact errors when something is wrong. Claude gets 3 attempts.
 5. A second Claude call writes a lesson from the checked song.
 6. You review the result. Guessed values such as an estimated tempo are flagged, and you can edit fields or discard the import.
 7. Saving writes the song to `data/songs/<slug>/` and it appears in the Library.
 
 If an import fails, its folder moves to `data/imports/failed/<id>/` with the error, and the dialog offers Retry.
+
+### Guitar Pro and MusicXML files
+
+Use these when you can. A text tab from a website has no rhythm, since its spacing is only how someone typed it, so Claude has to guess when each note falls and the notes can drift off the metronome. Guitar Pro and MusicXML files store the exact rhythm, tempo, time signature, capo, tuning and section markers, and often the lyrics.
+
+For these files the server converts the notes itself, one tab character per 16th note, and Claude only picks the categories and the difficulty. The review screen lists anything that had to be rounded or worked out, such as triplets moved to the nearest 16th note or chord names read from the notes.
+
+Free places to find them:
+
+- Ultimate Guitar: tabs of the "Guitar Pro" type download as `.gp` files with a free account.
+- GProTab, at gprotab.net, has free Guitar Pro files.
+- MuseScore can export any score as MusicXML.
+
+If a file has several guitar tracks, the importer uses the first 6-string guitar track, preferring one named acoustic, guitar or rhythm, and says which one it used.
 
 See [docs/architecture.md](docs/architecture.md) for the full pipeline.
 
@@ -113,5 +127,7 @@ src/lib/tutor/        Agent SDK wrapper, import, lesson, topic guard, tutor, dis
 - [Architecture](docs/architecture.md): components, data flow, the import pipeline, SSE events and the tutor's guardrails
 - [Song format](docs/song-format.md): `song.json` field by field, with an example
 - [Player](docs/player.md): playback, the fretboard, tempo controls and keyboard shortcuts
+- [Auto-sync](docs/autosync.md): sync a song to its record from a YouTube link, all on this computer (setup: `bash tools/audio/setup.sh`)
+- [Fix rhythm from recording](docs/rhythm.md): move each riff note to the 16th the synced record plays it on
 - [Design catalogue](docs/design-catalogue.md): the mock-first workflow and themes
 - [Contributing](CONTRIBUTING.md): setup, tests, code layout and the copyright rule

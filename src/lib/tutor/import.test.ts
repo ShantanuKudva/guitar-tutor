@@ -37,6 +37,7 @@ import { checkAuth } from "./auth";
 import { createSaveSongHandler, draftWarnings, MAX_SAVE_ATTEMPTS, runImport, SAVE_SONG_TOOL } from "./import";
 import { _resetJobs, createJob, getJob, type ImportEvent } from "./jobs";
 import { AUTH_MESSAGE } from "./agent";
+import { testTune } from "@/lib/import/__fixtures__/musicxml";
 
 const seedPath = path.join(process.cwd(), "seed/songs/capo-study-no-1/song.json");
 const loadSeed = async () => JSON.parse(await fs.readFile(seedPath, "utf8"));
@@ -213,6 +214,67 @@ describe("runImport", () => {
       type: "error",
       message: "The tab is cut off on the right. Take the photo again with the whole page in frame.",
     });
+  });
+
+  it("imports a MusicXML file on the server: read → build → lesson → draft, Claude only picks categories", async () => {
+    runAgentMock.mockImplementation(async function* (): AsyncGenerator<AgentEvent> {
+      yield { type: "done", sessionId: "s1", structured: { categories: ["fingerpicking", "arpeggios"], difficulty: 2 } };
+    });
+    const id = createJob({ kind: "file", fileName: "test-tune.musicxml", data: Buffer.from(testTune()), instrument: "acoustic" });
+    const events = await runAndCollect(id);
+
+    const order = events.map((e) => (e.type === "step" ? `${e.step}:${e.status}` : e.type));
+    expect(order).toEqual([
+      "save:running",
+      "save:ok",
+      "read:running",
+      "read:ok",
+      "build:running",
+      "build:ok",
+      "lesson:running",
+      "lesson:ok",
+      "draft",
+      "done",
+    ]);
+    expect(events[2]).toMatchObject({ label: "Reading the MusicXML file" });
+    expect(events[3]).toMatchObject({ label: "Read the MusicXML file", detail: "Acoustic Guitar · 4 bars · 80 bpm · 4/4" });
+
+    // one short, tool-less structured call with no lyrics in the prompt
+    expect(runAgentMock).toHaveBeenCalledOnce();
+    const opts = runAgentMock.mock.calls[0][0];
+    expect(opts).toMatchObject({ tools: [], allowedTools: [], maxTurns: 1, outputFormat: { type: "json_schema" } });
+    expect(opts.mcpServers).toBeUndefined();
+    expect(opts.prompt).toContain("80 bpm");
+    expect(opts.prompt).not.toMatch(/\bla la\b|\blo lo\b/);
+
+    const draft = events.find((e) => e.type === "draft");
+    if (!draft || draft.type !== "draft") throw new Error("no draft");
+    expect(draft.song.meta).toMatchObject({ categories: ["fingerpicking", "arpeggios"], difficulty: 2, source: "test-tune.musicxml" });
+    expect(validateSong(draft.song, { strict: true }).ok).toBe(true);
+    expect(draft.warnings).toContain("2 triplet notes were rounded to the nearest 16th note");
+    expect(draft.warnings).toContain("Claude picked the categories (fingerpicking, arpeggios) and the difficulty (2 of 5)");
+    expect(draft.track).toBeUndefined(); // one track only
+    await expect(fs.readFile(path.join(dir, "imports", id, "song.json"), "utf8")).resolves.toContain("Test Tune");
+  });
+
+  it("keeps the guessed categories when the category call fails", async () => {
+    runAgentMock.mockImplementation(async function* (): AsyncGenerator<AgentEvent> {
+      yield { type: "error", message: "network down" };
+    });
+    const id = createJob({ kind: "file", fileName: "tune.xml", data: Buffer.from(testTune()) });
+    const events = await runAndCollect(id);
+    const draft = events.find((e) => e.type === "draft");
+    if (!draft || draft.type !== "draft") throw new Error("no draft");
+    expect(draft.song.meta.categories.length).toBeGreaterThan(0);
+    expect(draft.warnings).toContain("Claude couldn't pick the categories and difficulty this time; check them before saving");
+  });
+
+  it("fails a broken Guitar Pro file in the read step without retrying", async () => {
+    const id = createJob({ kind: "file", fileName: "broken.gp5", data: Buffer.from("not really a gp5 file") });
+    const events = await runAndCollect(id);
+    expect(events).toContainEqual(expect.objectContaining({ type: "step", step: "read", status: "error", label: "Reading the Guitar Pro file" }));
+    expect(events[events.length - 1]).toMatchObject({ type: "error", retryable: false, message: expect.stringContaining("Guitar Pro or MusicXML") });
+    expect(runAgentMock).not.toHaveBeenCalled();
   });
 
   it("stops before doing anything when Claude isn't signed in", async () => {

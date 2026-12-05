@@ -159,6 +159,11 @@ The song's lyric sections in order (Intro, Verse 1, Chorus, ...). Each has a nam
 - pass: which time through the arrangement this line belongs to (0 for the first entry in arrangement, 1 for the second, and so on).
 - fromSlot, toSlot: the 16th-note range of that riff the line covers. toSlot must not exceed the riff's total slots.
 
+Rhythm grid (this decides whether the notes line up with the metronome):
+- Write every riff row on a strict grid: ONE tab character = ONE 16th note. A bar of 4/4 is 16 characters.
+- Chord k's col is the first chord's col plus the slots of all chords before it, and each chord covers exactly its slots in characters. After the last chord's slots, end the row with "|". The validator rejects any other spacing.
+- Source tabs are rarely on a grid. Re-grid them: work out each note's rhythm from the pattern (an eighth-note arpeggio is a note every 2 characters, a 16th-note pattern every character, a held note leaves dashes), then place it on the grid. Keep the note order and the frets exactly as the source has them.
+
 Lining lyrics up with the music (the player highlights each line while its slot range plays, so this decides whether the words match the notes):
 - One lyric line per sung phrase, exactly as the source breaks the lines.
 - A line's chords must be exactly the riff's chords inside [fromSlot, toSlot), in order. The validator rejects anything else.

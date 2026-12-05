@@ -4,6 +4,10 @@
  * Player state and scheduler for the Play view (port of the transport in catalogue/pages/play.html).
  * Notes are scheduled on the audio clock one event ahead; the screen follows with setTimeout.
  * The scheduler only reads refs, so tempo/sound/loop changes apply from the next scheduled event.
+ * Sync to recording (src/lib/music/sync.ts) runs in its own scheduler, scheduleNextAlt(), taken only
+ * when a sync exists and "Follow recording timing" is on. Otherwise scheduleNext() is the plain slot maths.
+ * The synced scheduler places every event absolutely: at = origin + recordTime × songBpm / bpm, where
+ * origin is the audio time of record time 0. Events past their segment's end are cut; holds fall out.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -14,6 +18,8 @@ import { fitWindow, toPhysical, NECK_FRETS, type FretWindow } from "@/lib/music/
 import { dynamicGain } from "@/lib/music/dynamics";
 import { tuningToOpenMidi } from "@/lib/music/notes";
 import { AudioEngine, planEvent, type PlayerEngine, type SoundStatus } from "@/lib/audio/engine";
+import { absSlot, buildSyncTiming, recordTime, segmentEnd, type SongSync, type SyncTiming } from "@/lib/music/sync";
+import { errorMessage } from "@/lib/http";
 
 /** "song" follows the arrangement and lyrics; otherwise a riff id played on its own. */
 export type Part = "song" | (string & {});
@@ -25,7 +31,16 @@ export const SPEEDS = [0.25, 0.5, 0.75, 1] as const;
 const TAP_WINDOW_MS = 2500;
 const EMPTY_EVENT: TabEvent = { col: 0, slot: 0, notes: [] };
 
-export type PlayerOptions = { engine?: PlayerEngine };
+export type SyncClock = { rec: number; rate: number; playing: boolean; countIn: boolean };
+
+export type PlayerOptions = {
+  engine?: PlayerEngine;
+  /** sync.json as loaded on the server, if any. */
+  initialSync?: SongSync | null;
+  /** Saves (or, with null, removes) the sync. Without it, a sync lives only in memory. */
+  persistSync?: (sync: SongSync | null) => Promise<void>;
+};
+
 
 export type PlayerState = {
   song: Song;
@@ -84,11 +99,29 @@ export type PlayerState = {
   /** null = no count-in showing; 0 = overlay up, nothing counted yet; 1–4 = beat. */
   countBeat: number | null;
   soundStatus: SoundStatus;
+
+  /** Line start times against the recording, or null. */
+  sync: SongSync | null;
+  /** Use the synced timing in whole-song playback (on by default once synced). */
+  followSync: boolean;
+  setFollowSync(v: boolean): void;
+  /** True when whole-song playback follows a sync right now. */
+  synced: boolean;
+  syncSaving: boolean;
+  syncError: string | null;
+  /** Use a sync that was just saved elsewhere (Auto-sync's Accept). Turns Follow recording timing on. */
+  adoptSync(sync: SongSync): void;
+  /**
+   * Where the player is on the recording's timeline, for audio that follows it (the vocals). Null unless
+   * following a sync. `rec` is seconds into the recording now; `rate` is how fast it moves (bpm / songBpm);
+   * `countIn` is true while the count-in clicks run (the song hasn't started yet).
+   */
+  syncClock(): SyncClock | null;
+  clearSync(): void;
 };
 
 const clampBpm = (v: number, max: number) => Math.max(BPM_MIN, Math.min(max, Math.round(v)));
 const noopSubscribe = () => () => {};
-
 export function riffDynamic(song: Song, riffId: string): Dynamic {
   return song.arrangement.find((a) => a.riffId === riffId)?.dynamic ?? "mf";
 }
@@ -123,6 +156,10 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
   const [countBeat, setCountBeat] = useState<number | null>(null);
   const [tapCount, setTapCount] = useState(0);
   const [tapPulse, setTapPulse] = useState(false);
+  const [sync, setSyncState] = useState<SongSync | null>(options.initialSync ?? null);
+  const [followSync, setFollowSyncState] = useState(true);
+  const [syncSaving, setSyncSaving] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   // Everything the scheduler reads lives in refs.
   const r = useRef({
@@ -143,14 +180,32 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     nextAt: 0,
     countStart: 0,
     countEnd: 0,
+    retimeTimer: null as ReturnType<typeof setTimeout> | null,
+    retimeFrom: null as number | null,
     timers: [] as ReturnType<typeof setTimeout>[],
     taps: [] as number[],
     tapTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    /** Synced time curve while following a sync, else null. */
+    timing: (options.initialSync ? buildSyncTiming(song, options.initialSync) : null) as SyncTiming | null,
+    sync: (options.initialSync ?? null) as SongSync | null,
+    followSync: true,
+    /** Synced only: true while the lead-in before the first note is running. */
+    leadIn: false,
+    /** Synced only: the audio time of record time 0, at the tempo factor `scale` (songBpm / bpm). */
+    origin: 0,
+    scale: 1,
+    persistSync: options.persistSync,
   });
 
   useEffect(() => {
     Object.assign(r.current, { song, parsed, capo, openMidi });
   }, [song, parsed, capo, openMidi]);
+
+  useEffect(() => {
+    const s = r.current;
+    s.persistSync = options.persistSync;
+    s.timing = s.sync && s.followSync ? buildSyncTiming(song, s.sync) : null;
+  }, [song, options.persistSync]);
 
   // ---- helpers that only read refs ----
   const riffOf = useCallback((pass: number): ParsedRiff | undefined => {
@@ -217,6 +272,7 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
   };
 
   const scheduleNext = () => {
+    if (syncedNow()) return scheduleNextAlt(); // following a sync
     const s = r.current;
     if (!engine) return;
     const { pass, idx } = s.pos;
@@ -246,7 +302,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
       slots = riff.events[nIdx].slot - ev.slot;
       clicksBetween(ev.slot, riff.events[nIdx].slot, s.nextAt);
     }
-    const at = s.nextAt + slots * slotSec();
+    // never schedule into the past (e.g. right after a tempo change), or notes bunch up and fire at once
+    const at = Math.max(s.nextAt + slots * slotSec(), engine.now() + 0.02);
     soundEvent(riffOf(nPass)?.events[nIdx], at, nPass);
     later(() => {
       if (!s.playing) return;
@@ -256,6 +313,200 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     }, at - engine.now());
   };
 
+  // ---- sync to recording: everything below runs only while following a sync ----
+
+  /** Following a sync: whole-song mode, a sync, and "Follow recording timing" on (timing is set only then). */
+  const syncedNow = () => r.current.part === "song" && !!r.current.timing;
+
+  /** Record time (song tempo) of `slot` in `pass`. */
+  const recAt = (t: SyncTiming, pass: number, slot: number) => recordTime(t, absSlot(t, pass, slot));
+
+  /** Record time of the current position, kept inside its segment (a cut event sits just before the end). */
+  const posRec = () => {
+    const s = r.current;
+    const t = s.timing!;
+    const ev = riffOf(s.pos.pass)?.events[s.pos.idx];
+    const abs = absSlot(t, s.pos.pass, ev?.slot ?? 0);
+    return Math.min(recordTime(t, abs), segmentEnd(t, abs) - 1e-3);
+  };
+
+  /** Synced only: pin the clock so the current position plays at audio time `t0`. */
+  const setOrigin = (t0: number) => {
+    const s = r.current;
+    s.scale = s.song.meta.bpm / s.bpm;
+    s.origin = t0 - posRec() * s.scale;
+  };
+
+  /** Clicks every 4 slots of [fromSlot, toSlot) on `pass`, at their record time; cut beats are skipped. */
+  const clicksAlt = (pass: number, fromSlot: number, toSlot: number, origin: number) => {
+    const s = r.current;
+    const t = s.timing;
+    if (!engine || !t || (s.sound !== "both" && s.sound !== "click")) return;
+    for (let k = Math.ceil(fromSlot / 4) * 4; k < toSlot; k += 4) {
+      const abs = absSlot(t, pass, k);
+      const rec = recordTime(t, abs);
+      if (abs < t.skipBefore - 1e-9 || rec >= segmentEnd(t, abs) - 1e-9) continue;
+      engine.click(k % 16 === 0, origin + rec * s.scale);
+    }
+  };
+
+  /**
+   * scheduleNext() for a synced song. Walks to the next event that isn't cut (its record time is before its
+   * segment's end) and schedules it at origin + recordTime × scale. A line the record plays longer than the
+   * clamped tempo allows ends early and the next line's first event waits for its anchor (the hold).
+   */
+  const scheduleNextAlt = () => {
+    const s = r.current;
+    const t = s.timing;
+    if (!engine || !t) return;
+    let { pass, idx } = s.pos;
+    let riff = riffOf(pass);
+    let ev = riff?.events[idx];
+    if (!riff || !ev) return stop();
+    let origin = s.origin;
+    const lastAbs = absSlot(t, pass, ev.slot);
+    for (let guard = 0; guard < 100_000; guard++) {
+      if (idx + 1 >= riff.events.length) {
+        clicksAlt(pass, ev.slot, riff.total, origin);
+        if (pass + 1 >= passCount()) {
+          const endRec = Math.min(recAt(t, pass, riff.total), segmentEnd(t, lastAbs));
+          if (!s.loop) {
+            later(stop, origin + endRec * s.scale - engine.now());
+            return;
+          }
+          // looping: the top comes straight after the end, without the lead-in
+          origin = origin + endRec * s.scale - recAt(t, 0, 0) * s.scale;
+          pass = 0;
+        } else pass++;
+        idx = 0;
+        riff = riffOf(pass);
+        ev = riff?.events[0];
+        if (!riff || !ev) return stop();
+        clicksAlt(pass, 0, ev.slot, origin);
+      } else {
+        const nx = riff.events[idx + 1];
+        clicksAlt(pass, ev.slot, nx.slot, origin);
+        idx++;
+        ev = nx;
+      }
+      const abs = absSlot(t, pass, ev.slot);
+      const rec = recordTime(t, abs);
+      const due = origin + rec * s.scale;
+      // cut: the record has moved on to the next line, or this would sound before the note already played
+      if (abs < t.skipBefore - 1e-9 || rec >= segmentEnd(t, abs) - 1e-9 || due < s.nextAt - 1e-6) continue;
+      // never schedule into the past (e.g. right after a tempo change), or notes bunch up and fire at once
+      const at = Math.max(due, engine.now() + 0.02);
+      const nPass = pass;
+      const nIdx = idx;
+      soundEvent(ev, at, nPass);
+      later(() => {
+        if (!s.playing) return;
+        s.origin = origin;
+        setPos(nPass, nIdx);
+        s.nextAt = at;
+        scheduleNextAlt();
+      }, at - engine.now());
+      return;
+    }
+    stop();
+  };
+
+  /** Synced only: play from the top after the synced lead-in, so pressing Play with the record lines up. */
+  const startSyncedFromTop = () => {
+    const s = r.current;
+    if (!engine) return;
+    const t = s.timing!;
+    // skip events the sync drops at the start (a shorter intro on the record): join at the first kept one
+    let pass = 0;
+    let idx = 0;
+    for (let p = 0; p < passCount(); p++) {
+      const rf = riffOf(p);
+      const k = rf?.events.findIndex((e) => absSlot(t, p, e.slot) >= t.skipBefore - 1e-9) ?? -1;
+      if (k >= 0) {
+        pass = p;
+        idx = k;
+        break;
+      }
+    }
+    const riff = riffOf(pass);
+    const first = riff?.events[idx];
+    if (!riff || !first) return;
+    if (pass !== 0 || idx !== 0) setPos(pass, idx);
+    const now = engine.now();
+    const lead = recAt(t, pass, first.slot) * (s.song.meta.bpm / s.bpm);
+    leadInTo(now + Math.max(0.08, lead));
+  };
+
+  /** Synced only: sound the current event at `t0` (no count-in) and carry on from there. */
+  const leadInTo = (t0: number) => {
+    const s = r.current;
+    if (!engine) return;
+    const riff = riffOf(s.pos.pass);
+    if (!riff) return;
+    s.countEnd = 0;
+    s.nextAt = t0;
+    setOrigin(t0);
+    s.leadIn = true;
+    soundEvent(riff.events[s.pos.idx], t0, s.pos.pass);
+    later(() => {
+      s.leadIn = false;
+      if (s.playing) scheduleNextAlt();
+    }, t0 - engine.now());
+  };
+
+  const applySync = (next: SongSync | null, follow: boolean) => {
+    const s = r.current;
+    s.sync = next;
+    s.followSync = follow;
+    s.timing = next && follow ? buildSyncTiming(s.song, next) : null;
+    setSyncState(next);
+    setFollowSyncState(follow);
+  };
+
+  const persist = (next: SongSync | null) => {
+    const save = r.current.persistSync;
+    if (!save) return;
+    setSyncSaving(true);
+    setSyncError(null);
+    save(next)
+      .catch((e: unknown) => setSyncError(errorMessage(e)))
+      .finally(() => setSyncSaving(false));
+  };
+
+  const setFollowSync = (v: boolean) => {
+    if (v === r.current.followSync) return;
+    stop(); // the two timings don't line up mid-song; start again from where you are
+    applySync(r.current.sync, v);
+  };
+
+  const clearSync = () => {
+    stop();
+    applySync(null, true);
+    persist(null);
+  };
+
+  /** Read-only: the recording time of the current position (see PlayerState.syncClock). */
+  const syncClock = (): SyncClock | null => {
+    const s = r.current;
+    if (!syncedNow() || !engine) return null;
+    const ev = riffOf(s.pos.pass)?.events[s.pos.idx];
+    if (!ev) return null;
+    const rate = s.bpm / s.song.meta.bpm;
+    const at = posRec();
+    if (!s.playing) return { rec: at, rate, playing: false, countIn: false };
+    const now = engine.now();
+    // during the count-in, report the spot the song will start from
+    if (now < s.countEnd) return { rec: at, rate, playing: true, countIn: true };
+    // the guitar's own clock: every event is at origin + record time × scale, holds included
+    return { rec: (now - s.origin) / s.scale, rate, playing: true, countIn: false };
+  };
+
+  const adoptSync = (next: SongSync) => {
+    stop();
+    setSyncError(null);
+    applySync(next, true);
+  };
+
   const startNow = () => {
     const s = r.current;
     if (!engine) return;
@@ -263,6 +514,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     if (!riff?.events.length) return;
     s.playing = true;
     setPlaying(true);
+    s.leadIn = false;
+    if (syncedNow() && s.pos.pass === 0 && s.pos.idx === 0) return startSyncedFromTop();
     const now = engine.now();
     startAt(now + 0.08, s.countIn ? 0 : 4);
   };
@@ -294,6 +547,7 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
       s.countEnd = 0;
     }
     s.nextAt = t0;
+    if (syncedNow()) setOrigin(t0);
     soundEvent(riff.events[s.pos.idx], t0, s.pos.pass);
     later(() => {
       if (s.playing) scheduleNext();
@@ -302,6 +556,20 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
 
   /** Tempo changed while playing: drop what's queued at the old tempo and carry on at the new one. */
   const retime = (oldBpm: number) => {
+    const s = r.current;
+    if (!engine || !s.playing || oldBpm === s.bpm) return;
+    // a slider drag fires many changes; re-time once it settles, from the tempo playback was really using
+    if (s.retimeTimer) clearTimeout(s.retimeTimer);
+    if (s.retimeFrom === null) s.retimeFrom = oldBpm;
+    s.retimeTimer = setTimeout(() => {
+      const from = s.retimeFrom ?? oldBpm;
+      s.retimeFrom = null;
+      s.retimeTimer = null;
+      retimeNow(from);
+    }, 120);
+  };
+
+  const retimeNow = (oldBpm: number) => {
     const s = r.current;
     if (!engine || !s.playing || oldBpm === s.bpm) return;
     s.timers.forEach(clearTimeout);
@@ -315,6 +583,20 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
       const nextOld = s.countStart + heard * oldBeat;
       const gap = Math.max(0.03, (nextOld - now) * (oldBpm / s.bpm));
       startAt(now + gap, heard);
+      return;
+    }
+    if (s.leadIn && now < s.nextAt) {
+      // synced lead-in still running: stretch what's left of it to the new tempo
+      leadInTo(now + (s.nextAt - now) * (oldBpm / s.bpm));
+      return;
+    }
+    if (syncedNow()) {
+      // synced, mid-song: keep the record time we're at now and re-derive the origin for the new tempo
+      const rec = (now - s.origin) / s.scale;
+      s.scale = s.song.meta.bpm / s.bpm;
+      s.origin = now - rec * s.scale;
+      s.nextAt = s.origin + posRec() * s.scale;
+      scheduleNextAlt();
       return;
     }
     // mid-song: stretch the time since the last note to the new tempo, then schedule the next note
@@ -533,5 +815,14 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     setLoop,
     countBeat,
     soundStatus,
+    sync,
+    followSync,
+    setFollowSync,
+    synced: part === "song" && !!sync && followSync,
+    syncSaving,
+    syncError,
+    clearSync,
+    adoptSync,
+    syncClock,
   };
 }

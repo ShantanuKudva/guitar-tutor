@@ -1,0 +1,6 @@
+# Vocal separation for Auto-sync. Install into .venv-demucs (Python 3.12); see tools/audio/README.md.
+demucs==4.1.0
+torch==2.15.0
+torchaudio==2.11.1
+soundfile==0.14.0
+numpy==2.5.5

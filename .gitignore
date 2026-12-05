@@ -47,3 +47,5 @@ lyrics.txt
 
 # local-only reference (contains a copyrighted tab transcription)
 catalogue/v0-inherited/
+.venv-audio/
+.venv-demucs/

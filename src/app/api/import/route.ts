@@ -46,7 +46,7 @@ export const POST = withApiErrors("POST /api/import", async (request: Request) =
 
   if (file && typeof file !== "string") {
     if (file.size === 0) return bad("That file is empty. Choose another one.");
-    if (file.size > MAX_FILE_BYTES) return apiError(413, "too_large", "That file is too big. Use a PDF or photo under 20 MB.");
+    if (file.size > MAX_FILE_BYTES) return apiError(413, "too_large", "That file is too big. Use a PDF, photo, Guitar Pro or MusicXML file under 20 MB.");
     const data = Buffer.from(await file.arrayBuffer());
     return Response.json({ id: startImport({ kind: "file", fileName: file.name || "upload", data, instrument }) });
   }

@@ -24,15 +24,15 @@ import { ImportReview } from "./ImportReview";
 import { type ImportDraft, type ImportFailure } from "./import-types";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const FILE_EXT = /\.(pdf|jpe?g|png|heic|heif)$/i;
+const FILE_EXT = /\.(pdf|jpe?g|png|heic|heif|gp|gp3|gp4|gp5|gpx|gp7|xml|musicxml|mxl)$/i;
 const ACCEPT =
-  ".pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif";
+  ".pdf,.jpg,.jpeg,.png,.heic,.heif,.gp,.gp3,.gp4,.gp5,.gpx,.gp7,.xml,.musicxml,.mxl,application/pdf,image/jpeg,image/png,image/heic,image/heif";
 
 type View = "form" | "progress" | "review" | "failed";
 
 /** Returns an error message, or null when the file can be imported. */
 export function checkFile(file: File): string | null {
-  if (!FILE_EXT.test(file.name)) return "Use a PDF, JPG, PNG or HEIC file.";
+  if (!FILE_EXT.test(file.name)) return "Use a PDF, photo (JPG, PNG, HEIC), Guitar Pro or MusicXML file.";
   if (file.size > MAX_FILE_BYTES) return MESSAGES.tooLarge;
   return null;
 }
@@ -291,11 +291,11 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
               >
                 <FileUp aria-hidden className="size-5" />
                 <span>
-                  Drop a PDF or a photo of a sheet, or{" "}
+                  Drop a PDF, photo, Guitar Pro or MusicXML file, or{" "}
                   <span className="text-primary underline">choose a file</span>
                 </span>
                 <span className="text-xs">
-                  PDF, JPG, PNG, HEIC · up to 20 MB
+                  PDF, photo, Guitar Pro or MusicXML · up to 20 MB
                 </span>
                 <input
                   id={`${ids}-file`}

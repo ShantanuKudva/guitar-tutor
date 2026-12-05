@@ -52,6 +52,22 @@ describe("parseRiff", () => {
     expect(p.events.some((e) => e.col === 44)).toBe(false);
   });
 
+  it("starts a new fret on the character after a two-digit fret", () => {
+    const p = parseRiff({
+      id: "x",
+      name: "x",
+      rows: ["--1215-123|", ...Array(5).fill("----------|")],
+      chords: [{ name: "A", col: 2 }],
+      slots: [8],
+    });
+    expect(p.events.map((e) => [e.col, e.notes[0].f])).toEqual([
+      [2, 12],
+      [4, 15],
+      [7, 12],
+      [9, 3],
+    ]);
+  });
+
   it("chordAt returns the chord whose column is at or before the given column", () => {
     const p = parseRiff(riffById("study"));
     expect(p.chordAt(0)).toBe("Am");

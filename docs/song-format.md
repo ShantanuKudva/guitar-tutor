@@ -55,6 +55,7 @@ A list of the song's distinct musical parts. There must be at least one.
 The parser in `src/lib/music/tab.ts` reads each row character by character.
 
 - A digit is a fret. Two digits in a row make one two-digit fret, so `12` is fret 12.
+- A digit right after a two-digit fret starts a new fret, so `1215` is fret 12 then fret 15. On the strict grid a two-digit fret takes its own slot and the next one, and the following slot can hold the next note.
 - Any other character, such as `-` or `|`, is spacing.
 - Digits in the same column on different strings sound together.
 
@@ -140,6 +141,89 @@ Derived values are never stored. Note names, sounding pitch with the capo, event
 The importer also compares lyric coverage with the source. For an Ultimate Guitar link it counts the sung lines in the tab (`countLyricLines` in `src/lib/tutor/import.ts`). If the song keeps fewer than 80% of them, `save_song` rejects it and tells Claude to put the lines back and change riffs or slot ranges instead.
 
 These rules are what keep the lyric highlight on the right words during playback. They push Claude to add riff variants such as `verse-a` and `verse-b` when a section's chord pattern changes, instead of stretching one riff over lines it doesn't fit.
+
+## Guitar Pro and MusicXML imports
+
+Guitar Pro files (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp7`) and MusicXML files (`.xml`, `.musicxml`, `.mxl`) don't go through Claude's `save_song` loop. `convertScore()` in `src/lib/import/guitarpro.ts` parses them with alphaTab and writes the song itself. The result always passes `validateSong(song, { strict: true })`. These are the mapping rules.
+
+### Track
+
+The importer uses the first track with a 6-string, non-percussion staff that has notes. A name with "acoustic" wins over one with "guitar", "rhythm" or "gtr". Names with "bass", "drum", "vocal", "piano" or "key" come last. When the file has more than one track, a warning names the track used, for example `Used track 'Acoustic Guitar' (2 of 4)`.
+
+### Meta
+
+| Field | Source |
+|---|---|
+| `title`, `artist` | The score's title and artist. No title falls back to the file name, and no artist becomes "Unknown artist". Both are then listed in `estimated`. |
+| `instrument` | The Import dialog's choice, otherwise `"acoustic"` |
+| `bpm` | The first tempo in the file, kept within 30 to 240. A warning says when the tempo changes later. |
+| `capo` | The staff's capo |
+| `tuning` | The staff's tuning, low to high |
+| `key` | The key signature. C major counts as no key, since it is the default. Without one, the key is the first chord moved up by the capo, and `key` is listed in `estimated`. |
+| `categories`, `difficulty` | A guess from note density, then replaced by a short Claude call. Always listed in `estimated`. |
+
+alphaTab numbers strings from the lowest, string 1 being low E, and frets count from the capo. Rows are high e first, so a note on alphaTab string `n` goes to row `6 − n`.
+
+### Rhythm grid
+
+alphaTab gives each beat its start inside the bar in MIDI ticks, 960 to a quarter note. The importer divides by 240 to get the 16th-note slot and rounds to the nearest whole slot. In note values that is whole = 16, half = 8, quarter = 4, eighth = 2 and 16th = 1, with a dot adding half again (`durationToSlots()`).
+
+- Triplets and other tuplets land between slots and are rounded. A warning gives the count.
+- Notes faster than a 16th are rounded the same way. If two notes then fall on the same slot of the same string, the first one stays and a warning counts the merged ones.
+- A bar is `numerator × 16 / denominator` slots: 16 for 4/4, 12 for 3/4 and 6/8. A time signature that doesn't divide evenly is rounded, with a warning.
+- Grace notes, muted (x) notes and tied continuations are not written. A tied note just keeps ringing.
+
+### Riffs
+
+Bars are played in order with repeats and alternate endings expanded. D.S. and coda jumps are not followed. The bars are then cut into riffs at every section marker, at every repeat jump, and every 4 bars. Two stretches with identical rows and chords become one riff that appears several times in the arrangement.
+
+Rows use the strict grid: a `--` lead-in, one character per slot and a closing `|`. A two-digit fret takes its slot and the next one, and on the last slot it replaces the closing `|`. A slide is a `/` in the slot before the target fret, taken from alphaTab's shift and legato slides and slide-ins. Some notes can't be written without changing what the parser reads: a note on the second character of a two-digit fret, or a note one 16th after a one-digit fret on the same string. Those notes are left out, and a warning counts them. A riff that doesn't end on a beat, such as one bar of 5/8, gets rests added at the end.
+
+Riff ids come from the section marker, for example `verse` and `verse-2`. Without markers they are `part-1`, `part-2` and so on. The name lists the chords, as in `Verse · Am F G C`.
+
+### Chords
+
+When the file has chord symbols on beats, each symbol starts a chord at that beat and lasts until the next one. Otherwise each bar gets one chord, named from the pitch classes of its notes by `nameChord()`: major, minor, 7, m7 or maj7 when every chord tone is present and the chord explains most of the notes, a power chord such as `E5` when only the root and fifth are clear, and otherwise the previous chord. Names are chord shapes, so the capo is not added. A bar that repeats the previous chord doesn't start a new chord entry. A riff that opens on silence uses `N.C.`, whose shape has every string muted.
+
+The file's chord diagrams give the shapes when it has them. Otherwise the importer takes the most common fret on each string while that chord plays, with `null` for strings it doesn't use and fingers all 0. Generated names or shapes add `chords` to `estimated` and a warning.
+
+### Dynamics
+
+Each pass gets the most common note dynamic in its bars: ppp and softer become `pp`, fff and louder become `ff`, accents such as sf and fz become `f`. Guitar Pro gives every note `f` when the author set no dynamics, so if the whole track has one dynamic every pass gets `mf`.
+
+### Sections and lines
+
+Each section marker starts a section. A marker that comes back, such as a repeated verse, starts a new one, and the importer numbers repeated names: `Verse 1`, `Verse 2`. Without markers, sung and instrumental passes are grouped apart, at most 4 passes to a section, and named `Part 1` or `Instrumental 1`.
+
+Lyrics come from the chosen track's first voice. The first time through a repeat uses lyric verse 1, the second time verse 2. A sung pass is split into lines of 2 bars each. A line gets more bars when its words need them under the import rules above, and empty stretches next to each other are joined. A syllable that ends in `-` joins the next one into a word, otherwise syllables are separated by spaces. MusicXML syllable joins are not kept, so each syllable shows as its own word. Each chord change in a line sits at the position of the first syllable at or after it. A pass without lyrics gets one instrumental line covering the whole riff, with chord positions set to the slot offset.
+
+## `sync.json`
+
+A song can have a `sync.json` next to its `song.json` in `data/songs/<slug>/`. It holds the times, measured against the real recording, at which each lyric line starts. It's separate from `song.json` so the song schema stays the same, and re-importing a song leaves it alone. Auto-sync writes it when you accept its result. `PUT /api/songs/[slug]/sync` also saves one, and Clear sync in the player deletes it. See [player.md](player.md) for how the player uses it.
+
+```json
+{
+  "version": 1,
+  "createdAt": "2026-12-05T10:00:00.000Z",
+  "lines": [
+    { "section": 0, "line": 0, "start": 4.1 },
+    { "section": 1, "line": 0, "start": 20.3 }
+  ],
+  "end": 92.5
+}
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `version` | `1` | |
+| `createdAt` | string | ISO 8601 date-time |
+| `lines` | array | One entry per timed line, in the order the song plays them |
+| `lines[].section` | integer | Index into `sections` |
+| `lines[].line` | integer | Index into that section's `lines` |
+| `lines[].start` | number | Seconds from the start of the recording, 0 or more |
+| `end` | number | Optional. Seconds from the start of the recording when the last line ends |
+
+`SongSyncSchema` in `src/lib/music/sync.ts` checks this shape. The store treats a file that fails it as no sync and logs a warning. The PUT route also rejects entries that point at lines the song doesn't have. When the player reads a sync, it skips entries for missing lines and starts that don't move forward in time, so a sync made before a re-import still loads.
 
 ## Example
 

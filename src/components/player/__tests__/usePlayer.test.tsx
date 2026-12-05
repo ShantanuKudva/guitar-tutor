@@ -103,11 +103,12 @@ describe("usePlayer", () => {
     // hear 2 clicks (at +0.08 and +1.08), then switch to 120 bpm
     act(() => void vi.advanceTimersByTime(1500));
     act(() => result.current.setBpm(120));
+    act(() => void vi.advanceTimersByTime(130)); // re-time settles
     const later = engine.clicks.slice(4).map((c) => (c.when ?? 0) - start);
     expect(later).toHaveLength(2); // beats 3 and 4 rescheduled
     expect(later[1] - later[0]).toBeCloseTo(0.5, 2); // new spacing
-    expect(later[0]).toBeGreaterThan(1.5); // after "now"
-    expect(later[0]).toBeLessThan(1.5 + 0.5); // and no later than one new beat
+    expect(later[0]).toBeGreaterThan(1.5); // after the change
+    expect(later[0]).toBeLessThan(1.63 + 0.5); // and no later than one new beat
     // the song starts one new beat after the last click
     const first = engine.played.at(-1)![0].when - start;
     expect(first).toBeCloseTo(later[1] + 0.5, 1);
@@ -120,6 +121,7 @@ describe("usePlayer", () => {
     act(() => void vi.advanceTimersByTime(80));
     const before = engine.played.length;
     act(() => result.current.setBpm(seed.meta.bpm / 2));
+    act(() => void vi.advanceTimersByTime(130));
     // what was queued at the old tempo was replaced by a new schedule at the new tempo
     expect(engine.played.length).toBeGreaterThan(before - 1);
     expect(result.current.playing).toBe(true);

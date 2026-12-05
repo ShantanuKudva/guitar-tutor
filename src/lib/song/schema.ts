@@ -169,6 +169,23 @@ export const ImportSongSchema = SongSchema.superRefine((song, ctx) => {
     const r = song.riffs.find((x) => x.id === riffId);
     return r ? sum(r.slots) : 0;
   };
+  // Strict rhythm grid: one tab character = one 16th note. Each chord's column span must equal its slots,
+  // so notes land exactly on the beat instead of being squeezed or stretched from loose tab spacing.
+  song.riffs.forEach((riff, i) => {
+    const width = (riff.rows[0] ?? "").replace(/\|\s*$/, "").length;
+    riff.chords.forEach((c, k) => {
+      const end = k < riff.chords.length - 1 ? riff.chords[k + 1].col : width;
+      const span = end - c.col;
+      const want = riff.slots[k] ?? 0;
+      const last = k === riff.chords.length - 1;
+      if (last ? span < want || span > want + 2 : span !== want)
+        issue(
+          ["riffs", i, "chords", k, "col"],
+          `riff "${riff.id}" chord ${k + 1} (${c.name}) spans ${span} tab characters but has ${want} slots. Write rows on a strict grid, one character per 16th note: this chord must cover exactly ${want} characters (next chord at col ${c.col + want}${k === riff.chords.length - 1 ? ", then the closing |" : ""})`,
+        );
+    });
+  });
+
   song.sections.forEach((sec, si) => {
     sec.lines.forEach((line, li) => {
       const at = (...rest: (string | number)[]) => ["sections", si, "lines", li, ...rest];

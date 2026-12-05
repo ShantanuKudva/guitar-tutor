@@ -94,6 +94,43 @@ const SAMPLE_TIMEOUT_MS = 20_000;
 const RELEASE = 0.09;
 const centsToRate = (c: number) => Math.pow(2, c / 1200);
 
+/* Guitar volume, shared by every engine on the page and remembered in this browser (0 to 1.5, 1 = normal). */
+const GUITAR_VOLUME_KEY = "gt-guitar-volume";
+const engines = new Set<AudioEngine>();
+let guitarVolume = (() => {
+  try {
+    const v = Number(globalThis.localStorage?.getItem(GUITAR_VOLUME_KEY));
+    return Number.isFinite(v) && v > 0 ? Math.min(1.5, v) : 1;
+  } catch {
+    return 1;
+  }
+})();
+
+const volumeListeners = new Set<() => void>();
+
+export function getGuitarVolume(): number {
+  return guitarVolume;
+}
+
+/** For useSyncExternalStore: re-render when the guitar volume changes. */
+export function subscribeGuitarVolume(listener: () => void) {
+  volumeListeners.add(listener);
+  return () => {
+    volumeListeners.delete(listener);
+  };
+}
+
+export function setGuitarVolume(v: number) {
+  guitarVolume = Math.max(0, Math.min(1.5, v));
+  try {
+    globalThis.localStorage?.setItem(GUITAR_VOLUME_KEY, String(guitarVolume));
+  } catch {
+    // storage blocked: the setting lasts for this page only
+  }
+  engines.forEach((e) => e.applyVolume());
+  volumeListeners.forEach((l) => l());
+}
+
 export class AudioEngine implements PlayerEngine {
   status: SoundStatus = "idle";
   /** Why the samples didn't load, when status is "synth". */
@@ -101,6 +138,7 @@ export class AudioEngine implements PlayerEngine {
 
   private ctx: AudioContext | null = null;
   private room: GainNode | null = null;
+  private master: GainNode | null = null;
   private samples: SamplePlayer | null = null;
   private synth: KarplusSynth | null = null;
   private loading: Promise<void> | null = null;
@@ -109,7 +147,14 @@ export class AudioEngine implements PlayerEngine {
   private readonly voices: Voice[] = [];
   private readonly clicks = new Map<OscillatorNode, number>();
 
-  constructor(private readonly createContext: () => AudioContext = defaultContext) {}
+  constructor(private readonly createContext: () => AudioContext = defaultContext) {
+    engines.add(this);
+  }
+
+  /** Apply the shared guitar volume to this engine's output (notes only; the click stays as it is). */
+  applyVolume() {
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(guitarVolume, this.ctx.currentTime, 0.03);
+  }
 
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -155,9 +200,13 @@ export class AudioEngine implements PlayerEngine {
     verb.connect(wet);
     dry.connect(comp);
     wet.connect(comp);
-    comp.connect(ctx.destination);
+    const master = ctx.createGain();
+    master.gain.value = guitarVolume;
+    comp.connect(master);
+    master.connect(ctx.destination);
     this.ctx = ctx;
     this.room = room;
+    this.master = master;
     return ctx;
   }
 
@@ -309,6 +358,7 @@ export class AudioEngine implements PlayerEngine {
   }
 
   dispose() {
+    engines.delete(this);
     this.stopAll();
     void this.ctx?.close();
     this.ctx = null;

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { validateSong, type Song } from "@/lib/song/schema";
+import { CategorySchema, validateSong, type Category, type Song } from "@/lib/song/schema";
 import { failedImportDir, importDir, moveImportToFailed } from "@/lib/song/store";
 import { classifyFailure, RATE_LIMIT_MESSAGE } from "@/lib/api/errors";
 import { AUTH_MESSAGE, MODEL, runAgent, type AgentEvent } from "./agent";
@@ -12,6 +12,7 @@ import { createJob, emit, getJob, type ImportInput, type StepName, type StepStat
 import { writeLesson } from "./lesson";
 import { importSystemPrompt } from "./prompts";
 import { fetchUltimateGuitar, isUltimateGuitarUrl, type UltimateGuitarTab } from "./ug";
+import { convertScore, isScoreFile, loadScore, ScoreImportError, type ScoreConversion } from "@/lib/import/guitarpro";
 
 export const GT_SERVER_NAME = "gt";
 export const SAVE_SONG_TOOL = `mcp__${GT_SERVER_NAME}__save_song`;
@@ -276,6 +277,89 @@ export function draftWarnings(song: Song): string[] {
   return [...new Set(m.estimated ?? [])].map((f) => known[f] ?? `Claude estimated ${f}`);
 }
 
+/* ------------------------------------------------- Guitar Pro / MusicXML */
+
+export const CATEGORY_SYSTEM_PROMPT = `You classify guitar songs for the Guitar Tutor app. You get a compact summary of a song that was converted from a Guitar Pro or MusicXML file. Pick 1 to 3 categories that describe how the guitar part is played, and a difficulty from 1 (first weeks of playing) to 5 (advanced). Judge from the tempo, how many notes sound together, how busy the 16th-note grid is, the fret range, slides and the chords. Answer only with the JSON object.`;
+
+const CATEGORY_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    categories: { type: "array", items: { type: "string", enum: CategorySchema.options }, minItems: 1, maxItems: 3 },
+    difficulty: { type: "integer", minimum: 1, maximum: 5 },
+  },
+  required: ["categories", "difficulty"],
+  additionalProperties: false,
+};
+
+const CategoryPickSchema = z.object({
+  categories: z.array(CategorySchema).min(1).max(3),
+  difficulty: z.int().min(1).max(5),
+});
+
+/** A compact, lyric-free summary of a converted score for the category/difficulty call. */
+export function scoreSummary(conv: ScoreConversion): string {
+  const { song, info } = conv;
+  const frets = song.riffs.flatMap((r) => r.rows.flatMap((row) => (row.match(/\d+/g) ?? []).map(Number)));
+  const slides = song.riffs.reduce((n, r) => n + r.rows.reduce((m, row) => m + (row.match(/\//g) ?? []).length, 0), 0);
+  const filled = song.riffs.map((r) => {
+    const width = r.rows[0].length - 3;
+    let used = 0;
+    for (let c = 2; c < width + 2; c++) if (r.rows.some((row) => /\d/.test(row[c] ?? ""))) used++;
+    return width > 0 ? used / width : 0;
+  });
+  const density = filled.length ? filled.reduce((a, b) => a + b, 0) / filled.length : 0;
+  const lines = [
+    `Title: ${song.meta.title}`,
+    `Tempo: ${info.tempo} bpm${info.tempoChanges ? " (changes during the song)" : ""} · time signature ${info.timeSignature} · ${info.bars} bars`,
+    `Capo: ${info.capo} · tuning ${song.meta.tuning.join(" ")}`,
+    `Chords: ${Object.keys(song.chords).join(" ")}`,
+    `Average notes per sounding beat: ${info.notesPerBeat.toFixed(1)}`,
+    `16th-note slots with a note: ${Math.round(density * 100)}%`,
+    `Fret range: ${frets.length ? `${Math.min(...frets)}–${Math.max(...frets)}` : "none"} · slides: ${slides}`,
+    `Riffs: ${song.riffs.length} distinct, ${song.arrangement.length} passes`,
+    ``,
+    `First riff (tab, high e first, one character per 16th note):`,
+    ...song.riffs[0].rows.map((r) => r.slice(0, 66)),
+  ];
+  return lines.join("\n");
+}
+
+/** One short tool-less Claude call: categories + difficulty for a converted score. Null when it fails. */
+export async function pickCategories(
+  conv: ScoreConversion,
+  signal?: AbortSignal,
+): Promise<{ categories: Category[]; difficulty: number } | null> {
+  let final: Extract<AgentEvent, { type: "done" | "error" }> | undefined;
+  let text = "";
+  for await (const ev of runAgent({
+    prompt: scoreSummary(conv),
+    systemPrompt: CATEGORY_SYSTEM_PROMPT,
+    model: MODEL,
+    tools: [],
+    allowedTools: [],
+    maxTurns: 1,
+    outputFormat: { type: "json_schema", schema: CATEGORY_OUTPUT_SCHEMA as unknown as Record<string, unknown> },
+    persistSession: false,
+    abortSignal: signal,
+  })) {
+    if (ev.type === "text") text += ev.text;
+    else if (ev.type === "done" || ev.type === "error") final = ev;
+  }
+  if (!final || final.type === "error") return null;
+  let data = final.structured;
+  if (data === undefined) {
+    try {
+      data = JSON.parse((final.text || text).trim());
+    } catch {
+      return null;
+    }
+  }
+  const r = CategoryPickSchema.safeParse(data);
+  return r.success ? { categories: [...new Set(r.data.categories)], difficulty: r.data.difficulty } : null;
+}
+
+const GUITAR_PRO_EXT = /\.(gp|gp3|gp4|gp5|gpx|gp7)$/i;
+
 /* ------------------------------------------------------------- pipeline */
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -339,6 +423,25 @@ export async function runImport(id: string): Promise<void> {
     if (status !== "running" && current?.name === name) current = null;
   };
 
+  /** Step 4 (lesson) and the draft, shared by every import path. */
+  const finishWithLesson = async (song: Song, warnings: string[], track?: string) => {
+    step("lesson", "running", { detail: "Claude is writing a lesson from the checked song" });
+    let lesson = "";
+    try {
+      lesson = await writeLesson(song, signal);
+      await fs.writeFile(path.join(importDir(id), "lesson.md"), lesson);
+      step("lesson", "ok");
+    } catch (e) {
+      if (signal.aborted) return;
+      warnings.push("The lesson couldn't be written. You can regenerate it from the song's Lesson tab.");
+      console.error(`[import ${id}] lesson failed:`, e);
+      step("lesson", "warn", { label: "Skipped the lesson", detail: "Claude couldn't write the lesson this time" });
+    }
+
+    emit(id, { type: "draft", song, lesson, warnings, ...(track ? { track } : {}) });
+    emit(id, { type: "done" });
+  };
+
   try {
     const auth = await checkAuth();
     if (!auth.ok) {
@@ -351,6 +454,47 @@ export async function runImport(id: string): Promise<void> {
     step("save", "running", { label: input.kind === "url" ? "Saving the link" : "Saving the file" });
     const saved = await saveSource(id, input);
     step("save", "ok", { label: input.kind === "url" ? "Saved the link" : "Saved the file", detail: saved.file });
+
+    // 2–3. Guitar Pro / MusicXML: the server converts the notes; Claude only picks categories and difficulty.
+    if (input.kind === "file" && isScoreFile(input.fileName)) {
+      const kind = GUITAR_PRO_EXT.test(input.fileName) ? "Guitar Pro" : "MusicXML";
+      step("read", "running", { label: `Reading the ${kind} file`, detail: `Parsing ${path.basename(saved.abs)}` });
+      let conv: ScoreConversion;
+      try {
+        conv = convertScore(loadScore(new Uint8Array(input.data)), {
+          source: input.fileName,
+          importedAt: new Date().toISOString(),
+          instrument: input.instrument,
+          fileName: input.fileName,
+        });
+      } catch (e) {
+        const raw = (e as Error)?.message ?? String(e);
+        const message = e instanceof ScoreImportError ? raw : `Couldn't convert this ${kind} file. Try exporting it again.`;
+        throw new ImportError(message, false, undefined, raw);
+      }
+      const { info } = conv;
+      step("read", "ok", {
+        label: `Read the ${kind} file`,
+        detail: `${conv.track.name} · ${plural(info.bars, "bar")} · ${info.tempo} bpm · ${info.timeSignature}`,
+      });
+      if (signal.aborted) return;
+
+      step("build", "running", { detail: "Notes placed on the 16th-note grid · Claude is picking categories and difficulty" });
+      const picked = await pickCategories(conv, signal);
+      if (signal.aborted) return;
+      const song: Song = picked ? { ...conv.song, meta: { ...conv.song.meta, ...picked } } : conv.song;
+      await fs.writeFile(path.join(importDir(id), "song.json"), JSON.stringify(song, null, 2) + "\n");
+      step("build", "ok", { detail: `Converted without guessing the rhythm · ${songSummary(song)}` });
+
+      const warnings = [
+        ...conv.warnings,
+        picked
+          ? `Claude picked the categories (${song.meta.categories.join(", ")}) and the difficulty (${song.meta.difficulty} of 5)`
+          : "Claude couldn't pick the categories and difficulty this time; check them before saving",
+      ];
+      await finishWithLesson(song, warnings, conv.track.total > 1 ? conv.track.name : undefined);
+      return;
+    }
 
     // 2. read
     const now = new Date().toISOString();
@@ -481,22 +625,7 @@ export async function runImport(id: string): Promise<void> {
     });
 
     // 4. lesson
-    step("lesson", "running", { detail: "Claude is writing a lesson from the checked song" });
-    const warnings = draftWarnings(song);
-    let lesson = "";
-    try {
-      lesson = await writeLesson(song, signal);
-      await fs.writeFile(path.join(importDir(id), "lesson.md"), lesson);
-      step("lesson", "ok");
-    } catch (e) {
-      if (signal.aborted) return;
-      warnings.push("The lesson couldn't be written. You can regenerate it from the song's Lesson tab.");
-      console.error(`[import ${id}] lesson failed:`, e);
-      step("lesson", "warn", { label: "Skipped the lesson", detail: "Claude couldn't write the lesson this time" });
-    }
-
-    emit(id, { type: "draft", song, lesson, warnings });
-    emit(id, { type: "done" });
+    await finishWithLesson(song, draftWarnings(song));
   } catch (e) {
     if (signal.aborted) return;
     const rawMessage = (e as Error)?.message ?? String(e);

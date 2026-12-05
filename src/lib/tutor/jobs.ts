@@ -10,7 +10,13 @@ export type ImportInput =
 export type StepName = "save" | "read" | "build" | "lesson";
 export type StepStatus = "running" | "ok" | "warn" | "error";
 
-export type Draft = { song: Song; lesson: string; warnings: string[] };
+export type Draft = {
+  song: Song;
+  lesson: string;
+  warnings: string[];
+  /** Guitar Pro / MusicXML imports from files with several tracks: the track the song was built from. */
+  track?: string;
+};
 
 export type ImportEvent =
   | { type: "step"; step: StepName; status: StepStatus; label: string; detail?: string; ms?: number }
@@ -84,7 +90,7 @@ export function emit(id: string, ev: ImportEvent): void {
   if (!job || job.endedAt) return;
   job.events.push(ev);
   if (ev.type === "draft") {
-    job.draft = { song: ev.song, lesson: ev.lesson, warnings: ev.warnings };
+    job.draft = { song: ev.song, lesson: ev.lesson, warnings: ev.warnings, ...(ev.track ? { track: ev.track } : {}) };
     job.status = "draft";
   }
   if (ev.type === "error") job.status = "error";

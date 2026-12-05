@@ -7,7 +7,14 @@ import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { AUTOSYNC_PARAM } from "@/components/sync/AutoSyncDialog";
+import {
+  looksLikeYouTube,
+  songSeconds,
+  VideoSuggestions,
+} from "@/components/sync/VideoSuggestions";
 import type { Category, Song } from "@/lib/song/schema";
 import { fetchJson, fetchOk, HttpError, MESSAGES } from "@/lib/http";
 import { ErrorAlert } from "./ErrorAlert";
@@ -39,6 +46,24 @@ async function saveImport(jobId: string, song: Song): Promise<string> {
   );
   if (!body.slug) throw new HttpError(500, "server_error", MESSAGES.server);
   return body.slug;
+}
+
+/** Starts Auto-sync for a saved song. Returns the job id, or null when it couldn't start (the song is saved either way). */
+async function startAutoSync(slug: string, url: string): Promise<string | null> {
+  try {
+    const body = await fetchJson<{ id?: string }>(
+      `/api/songs/${encodeURIComponent(slug)}/autosync`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      },
+    );
+    return body?.id ?? null;
+  } catch (e) {
+    console.error("[import] couldn't start Auto-sync:", e);
+    return null;
+  }
 }
 
 async function discardImport(jobId: string): Promise<void> {
@@ -104,12 +129,37 @@ export function ImportReview({
   const est = (field: string) =>
     estimated.has(field) ? <EstimatedBadge /> : null;
 
+  // "Recording for timing": a suggested video, a pasted link, or skip (today's behaviour)
+  const [recMode, setRecMode] = useState<"suggest" | "paste" | "skip">(
+    "suggest",
+  );
+  const [picked, setPicked] = useState<string | null>(null);
+  const [pasted, setPasted] = useState("");
+  const recordingUrl =
+    recMode === "suggest"
+      ? picked
+      : recMode === "paste" && looksLikeYouTube(pasted)
+        ? pasted.trim()
+        : null;
+
   const save = useMutation({
-    mutationFn: () =>
-      saveImport(jobId, { ...song, meta: { ...meta, categories, difficulty } }),
-    onSuccess: (slug) => {
+    mutationFn: async () => {
+      const slug = await saveImport(jobId, {
+        ...song,
+        meta: { ...meta, categories, difficulty },
+      });
+      const autosync = recordingUrl
+        ? await startAutoSync(slug, recordingUrl)
+        : null;
+      return { slug, autosync };
+    },
+    onSuccess: ({ slug, autosync }) => {
       onSaved?.(slug);
-      router.push(`/songs/${slug}`);
+      router.push(
+        autosync
+          ? `/songs/${slug}?${AUTOSYNC_PARAM}=${encodeURIComponent(autosync)}`
+          : `/songs/${slug}`,
+      );
     },
   });
   const discard = useMutation({
@@ -140,6 +190,7 @@ export function ImportReview({
             {meta.artist}
             {est("artist")}
             {meta.source && ` · from ${sourceLabel(meta.source)}`}
+            {draft.track && ` · track ${draft.track}`}
           </span>
         </div>
         <dl className="[&_dt]:text-muted-foreground grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-sm">
@@ -237,6 +288,81 @@ export function ImportReview({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+        </div>
+
+        <div className="grid gap-1.5">
+          <span id="review-recording" className="text-sm font-medium">
+            Recording for timing
+          </span>
+          <p className="text-muted-foreground text-xs">
+            Pick the record so playback can follow its timing. It&apos;s
+            analysed on this computer after saving, and you check the result
+            before anything changes.
+          </p>
+          {recMode === "suggest" && (
+            <VideoSuggestions
+              artist={meta.artist}
+              title={meta.title}
+              seconds={songSeconds(song)}
+              selected={picked}
+              onSelect={setPicked}
+              onResults={(r) =>
+                setPicked((p) => p ?? r.find((x) => x.official)?.url ?? null)
+              }
+            />
+          )}
+          {recMode === "paste" && (
+            <Input
+              type="url"
+              inputMode="url"
+              aria-labelledby="review-recording"
+              placeholder="https://www.youtube.com/watch?v=..."
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+            />
+          )}
+          {recMode === "paste" && pasted.trim() && !looksLikeYouTube(pasted) && (
+            <p className="text-destructive text-xs">
+              Paste a youtube.com or youtu.be link.
+            </p>
+          )}
+          {recMode === "skip" && (
+            <p className="text-muted-foreground text-xs">
+              No recording. The song plays at its own tempo.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {recMode !== "paste" && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setRecMode("paste")}
+              >
+                Paste another link
+              </Button>
+            )}
+            {recMode !== "suggest" && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setRecMode("suggest")}
+              >
+                Show suggestions
+              </Button>
+            )}
+            {recMode !== "skip" && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setRecMode("skip")}
+              >
+                Skip
+              </Button>
+            )}
+          </div>
         </div>
 
         {warnings.map((w, i) => (

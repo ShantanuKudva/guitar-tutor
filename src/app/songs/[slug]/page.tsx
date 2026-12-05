@@ -9,11 +9,12 @@ import { brokenSongTitle, sourceUrl } from "@/components/app/song-format";
 import { SongTabs } from "@/components/app/SongTabs";
 import { TopBar } from "@/components/app/TopBar";
 import { PlayerProvider } from "@/components/player/PlayerContext";
+import { AutoSyncFromQuery } from "@/components/sync/AutoSyncFromQuery";
 import { TutorSheet } from "@/components/tutor/TutorSheet";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getLesson, getSong } from "@/lib/song/store";
+import { getLesson, getSong, getSync } from "@/lib/song/store";
 
 type SongPageProps = { params: Promise<{ slug: string }> };
 
@@ -72,11 +73,11 @@ async function SongLoader({ params }: SongPageProps) {
   }
 
   const song = entry.song;
-  const lesson = await getLesson(slug);
+  const [lesson, sync] = await Promise.all([getLesson(slug), getSync(slug)]);
   return (
     <>
       <SongHeader song={song} />
-      <PlayerProvider song={song}>
+      <PlayerProvider song={song} slug={slug} initialSync={sync}>
         <SongTabs
           slug={slug}
           song={song}
@@ -84,6 +85,7 @@ async function SongLoader({ params }: SongPageProps) {
           tutor={<TutorSheet slug={slug} song={song} />}
         />
       </PlayerProvider>
+      <AutoSyncFromQuery slug={slug} song={song} />
     </>
   );
 }

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -9,9 +9,11 @@ import {
   dataRoot,
   ensureSeeded,
   failedImportDir,
+  clearSync,
   getChat,
   getLesson,
   getSong,
+  getSync,
   importDir,
   listSongs,
   moveImportToFailed,
@@ -19,6 +21,7 @@ import {
   saveChat,
   saveLesson,
   saveSong,
+  saveSync,
   slugify,
 } from "./store";
 
@@ -111,5 +114,39 @@ describe("store", () => {
     await moveImportToSong("job2", "imported");
     expect(await fs.readFile(path.join(dir, "songs", "imported", "source", "input.pdf"), "utf8")).toBe("pdf");
     await expect(fs.access(importDir("job2"))).rejects.toThrow();
+  });
+
+  it("saves, reads and clears sync.json next to song.json", async () => {
+    await saveSong("study", song);
+    expect(await getSync("study")).toBeNull();
+    const sync = {
+      version: 1 as const,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      lines: [
+        { section: 0, line: 0, start: 2.5 },
+        { section: 1, line: 0, start: 19.1 },
+      ],
+      end: 90,
+    };
+    await saveSync("study", sync);
+    expect(await getSync("study")).toEqual(sync);
+    // song.json is untouched
+    expect(JSON.parse(await fs.readFile(path.join(dir, "songs", "study", "song.json"), "utf8"))).toEqual(song);
+    await clearSync("study");
+    expect(await getSync("study")).toBeNull();
+    await clearSync("study"); // no file: still fine
+  });
+
+  it("treats an invalid sync.json as none and warns", async () => {
+    await saveSong("study", song);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const file = path.join(dir, "songs", "study", "sync.json");
+    await fs.writeFile(file, "{not json");
+    expect(await getSync("study")).toBeNull();
+    await fs.writeFile(file, JSON.stringify({ version: 1, lines: [{ section: 0, line: 0, start: "soon" }] }));
+    expect(await getSync("study")).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+    await expect(saveSync("study", { version: 1, createdAt: "x", lines: [{ section: 0, line: 0, start: -1 }] })).rejects.toThrow();
   });
 });

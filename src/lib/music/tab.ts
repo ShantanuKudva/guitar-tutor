@@ -37,17 +37,21 @@ const isDigit = (ch: string | undefined) => ch !== undefined && ch >= "0" && ch 
 
 /**
  * Port of `parse()` in catalogue/pages/play.html.
- * - A digit followed by a digit is a two-digit fret; the second digit is skipped.
+ * - A digit followed by a digit is a two-digit fret; the second digit is skipped. A digit right after a
+ *   two-digit fret starts a new fret, so "1215" is 12 then 15 (one character per 16th note on the grid).
  * - `/` right before a fret marks a slide into it.
  * - Each chord's columns are spread over its slot count, rounded, and forced to strictly increase.
  */
 export function parseRiff(riff: Riff): ParsedRiff {
   const byCol = new Map<number, TabNote[]>();
   riff.rows.forEach((row, s) => {
+    let second = -1; // column of the last two-digit fret's second digit
     for (let c = 0; c < row.length; c++) {
       if (!isDigit(row[c])) continue;
-      if (isDigit(row[c - 1])) continue; // second digit of a two-digit fret
+      // second digit of a two-digit fret, or a digit glued to a one-digit fret: not its own note
+      if (isDigit(row[c - 1]) && c - 1 !== second) continue;
       const text = isDigit(row[c + 1]) ? row.slice(c, c + 2) : row[c];
+      if (text.length === 2) second = c + 1;
       const slide = row[c - 1] === "/";
       let notes = byCol.get(c);
       if (!notes) byCol.set(c, (notes = []));

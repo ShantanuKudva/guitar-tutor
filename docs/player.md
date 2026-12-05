@@ -70,6 +70,50 @@ The sound switch has four modes:
 - **Click only** keeps the metronome and the moving fretboard so you play the notes yourself.
 - **Mute** plays nothing but keeps the display moving.
 
+## Sync to recording
+
+A tab doesn't say how long each part of the real recording lasts, so at the song's bpm the lyric lines drift away from the record. A sync fixes this with the time each line starts in the record, stored in `sync.json` (see [song-format.md](song-format.md)). Its mock is `catalogue/pages/sync.html`. The maths is in `src/lib/music/sync.ts` and the bar in `src/components/player/SyncBar.tsx`.
+
+### Making a sync
+
+The only way to make a sync is Auto-sync. **Auto-sync from YouTube** in the transport opens the Auto-sync panel (`src/components/sync/AutoSyncPanel.tsx`) under the stage. After you accept its result, the player switches to the new sync straight away. If you ticked "Use the record's tempo", the page reloads so it picks up the new bpm. Once a song has a sync, the button reads **Re-sync from YouTube**.
+
+### Playing with a sync
+
+Once a song has a sync, a **Synced to recording** bar shows under the transport with the number of lines, the length and the lead-in. **Follow recording timing** is on by default. Turn it off to go back to the song's bpm. Switching it stops playback, because the two timings don't line up mid-song. **Clear sync** deletes `sync.json`.
+
+With a sync and Follow recording timing on, whole-song playback follows the record the way a guitarist would. It keeps a steady tempo inside each line and lines up again at every line start. It never squeezes or stretches a line to fill the time between two taps.
+
+- Each timed line start is an anchor. The stretch from one anchor to the next is a segment. Its raw factor is the record's time for it divided by its time at the song's bpm. A stretch with no timed line, such as a pass with no lyric line, belongs to the segment before it.
+- The record's overall factor is the median of the raw factors between taps, so one bad tap doesn't move it.
+- A segment plays at its raw factor clamped to the overall factor ±15%. Every segment starts exactly on its anchor.
+- If the record is shorter than the segment at that tempo, the player cuts the notes and clicks that would fall at or after the next anchor. The next line starts on time.
+- If the record is longer, the segment ends early and the player holds, with no notes and no clicks, until the next anchor.
+- Before the first timed line the song plays at the overall factor, and the time left over is the lead-in. After the last anchor it plays at the overall factor too.
+- `end` closes the last line when that line has a tap. The player ignores an `end` that would cut the last line short.
+- If the song has lyrics, taps on instrumental lines are skipped (except as the first anchor). Their start is a guess, so the music places them.
+- `scheduleNextAlt()` places every event at `origin + recordTime × songBpm / bpm`. `origin` is the audio time of record time 0. Play, a seek and a tempo change set it. Nothing is scheduled before the note already played, or less than 20 ms from now.
+- The speed presets and the slider still work, so 0.5× plays the record's timing at half speed. A tempo change keeps the current record position. After the 120 ms debounce the player re-derives `origin` from it. A tempo change during the lead-in stretches what's left of it.
+- The click falls every 4 slots at the segment's tempo. Cut beats and holds have no click.
+- From the top (pass 0, first note), Play waits for the first line's start before the first note, instead of a count-in. Press Play when you start the record and the two line up.
+- Starting anywhere else uses the normal count-in.
+- Riff practice on its own ignores the sync.
+
+### Vocals
+
+When Auto-sync extracted the record's vocals (`GET /api/songs/[slug]/audio` answers `{ vocals: true }`), the synced bar also shows a **Vocals** switch and a volume slider. The switch is on by default and turns on again when you accept a new auto-sync. Vocals only play while Follow recording timing is on, because they need the recording's timeline. The Sound switch (Both, Notes, Click only, Mute) controls the app's guitar and click only. It never mutes the vocals.
+
+`useVocals()` in `src/components/player/useVocals.ts` plays them with an `HTMLAudioElement` that streams `/api/songs/[slug]/audio/vocals`, not with the Web Audio scheduler:
+
+- `preservesPitch` is on and `playbackRate` is `bpm / songBpm`, so 0.25× to 1× slows the singing without changing its pitch.
+- The player's `syncClock()` gives the recording time from the same `origin` the guitar uses: `(audio now − origin) / (songBpm / bpm)`. Vocals and guitar share one clock, so holds and cuts don't make them drift apart.
+- Play sets `currentTime` to that time and starts the audio. Pause pauses it. Next, previous, a line click or a tab click while stopped moves `currentTime` to the new spot.
+- During the count-in the vocals wait on the spot the song starts from, and start with the first note. From the top, they start at once from 0 with the lead-in.
+- Every 250 ms while playing, a drift check compares `currentTime` with the expected time. Under 0.08 s it does nothing. Up to 0.3 s it nudges `playbackRate` 3% faster or slower for a second. Over 0.3 s it jumps.
+- After a tempo change, `playbackRate` follows and the vocals jump back in place once the player has re-timed its queue (150 ms, after its 120 ms debounce).
+
+Without a sync, or with the switch off, the player uses the plain slot maths described under Playback. The synced timing runs in its own scheduler, `scheduleNextAlt()`, so that path doesn't change. A regression test checks the no-sync note and click times for the first 2 bars of the seed song.
+
 ## Fretboard
 
 The fretboard uses `react-guitar` to draw the strings, frets and notes. It is drawn at a fixed size, so it never shrinks to fit.

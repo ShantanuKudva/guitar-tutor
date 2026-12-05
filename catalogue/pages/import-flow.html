@@ -159,7 +159,7 @@ p{margin:0}
   <div>
     <div class="label">Guitar Tutor · flow mock</div>
     <h1>Add a song, from link to practice</h1>
-    <p class="sub">You give Guitar Tutor a tab link, a PDF or a photo. It reads the sheet, has Claude turn it into a song and a lesson, lets you check the result, then opens it for practice. Click a step or use Back / Next (← →). The note under each screen says what happens behind it.</p>
+    <p class="sub">You give Guitar Tutor a tab link, a PDF, a photo, or a Guitar Pro or MusicXML file. It reads the sheet, has Claude turn it into a song and a lesson, lets you check the result, then opens it for practice. Click a step or use Back / Next (← →). The note under each screen says what happens behind it.</p>
   </div>
   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <div class="seg" role="group" aria-label="Path" id="pathSeg"><button data-path="ok" aria-pressed="true">Works</button><button data-path="fail" aria-pressed="false">Import fails</button></div>
@@ -191,13 +191,13 @@ p{margin:0}
 
 <template data-step data-title="Give it a sheet" data-who="You" data-actor="you">
   <span class="actor you">You · Import dialog</span>
-  <h2>Paste a link, or drop a PDF or photo</h2>
-  <p class="sub">One box for links and one drop zone for files. You can type the instrument, but Claude fills it in if you don't.</p>
+  <h2>Paste a link, or drop a PDF, photo, Guitar Pro or MusicXML file</h2>
+  <p class="sub">One box for links and one drop zone for files. Guitar Pro and MusicXML files keep the exact rhythm, tempo and capo, so nothing has to be guessed. You can type the instrument, but Claude fills it in if you don't.</p>
   <div class="stage"><div class="dlg" role="dialog" aria-label="Import a song">
     <header><h3>Import a song</h3><p>Guitar Tutor reads the sheet and builds a practice page and a lesson.</p></header>
     <label class="field"><span>Tab page link</span><input class="input" value="https://tabs.ultimate-guitar.com/tab/3-doors-down/here-without-you-tabs-92688" aria-label="Link"></label>
     <div class="or">or</div>
-    <div class="drop">📄 Drop a PDF or a photo of a sheet<br><span style="font-size:12px">PDF, JPG, PNG, HEIC · up to 20 MB</span></div>
+    <div class="drop">📄 Drop a PDF, photo, Guitar Pro or MusicXML file<br><span style="font-size:12px">PDF, photo, Guitar Pro or MusicXML · up to 20 MB</span></div>
     <label class="field"><span>Instrument</span><div class="seg"><button aria-pressed="true">Acoustic</button><button aria-pressed="false" disabled title="Coming later">Electric · soon</button></div></label>
     <footer><button class="btn btn-outline">Cancel</button><button class="btn btn-primary">Import</button></footer>
   </div></div>
@@ -220,10 +220,11 @@ p{margin:0}
       <li class="todo"><span class="ic"></span><div>Writing the lesson</div><span></span></li>
     </ul>
   </div></div>
-  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes, three readers</div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes, four readers</div>
     <ul><li><b>Ultimate Guitar link:</b> the server fetches the HTML itself and pulls the tab text out of the page's <code>js-store</code> JSON (<code>data-content</code>). A plain web fetch gets an empty page because the site draws the tab with JavaScript. Covered by a unit test against a saved page.</li>
     <li><b>Any other link:</b> passed to Claude, which reads it with its <code>WebFetch</code> tool.</li>
-    <li><b>PDF or photo:</b> passed to Claude, which opens it with its <code>Read</code> tool, limited to this import's folder.</li></ul></div></div>
+    <li><b>PDF or photo:</b> passed to Claude, which opens it with its <code>Read</code> tool, limited to this import's folder.</li>
+    <li><b>Guitar Pro or MusicXML</b> (<code>.gp</code>, <code>.gp3</code>–<code>.gp7</code>, <code>.gpx</code>, <code>.xml</code>, <code>.musicxml</code>, <code>.mxl</code>): the server parses the file with alphaTab and converts the notes itself, one tab character per 16th note. Claude only picks the categories and difficulty.</li></ul></div></div>
 </template>
 
 <template data-step data-title="Claude builds the song" data-who="Claude" data-actor="claude">
@@ -293,11 +294,21 @@ p{margin:0}
     <div class="rv">
       <label class="field"><span>Categories</span><div class="chips"><span class="badge new">Fingerpicking ✕</span><span class="badge new">Arpeggios ✕</span><span class="badge">+ add</span></div></label>
       <label class="field"><span>Difficulty</span><div class="seg"><button aria-pressed="false">1</button><button aria-pressed="true">2</button><button aria-pressed="false">3</button><button aria-pressed="false">4</button><button aria-pressed="false">5</button></div></label>
+      <!-- NEW: Recording for timing (VideoSuggestions). Top official upload picked by default; Skip keeps today's save. -->
+      <div class="field"><span>Recording for timing</span>
+        <small class="mono" style="font-family:var(--font-sans)">Pick the record so playback can follow its timing. It's analysed on this computer after saving, and you check the result before anything changes.</small>
+        <div style="display:grid;gap:6px">
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr) 18px;gap:10px;align-items:center;padding:5px 10px 5px 5px;border:1px solid var(--primary);box-shadow:0 0 0 1px var(--primary);border-radius:var(--radius)"><span style="aspect-ratio:16/9;border-radius:4px;background:var(--muted)"></span><span style="min-width:0"><b style="display:block;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Here Without You (Official Music Video)</b><span class="mono">3doorsdown · 3:56 · official</span></span><span style="width:18px;height:18px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center;font-size:10px">✓</span></div>
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr) 18px;gap:10px;align-items:center;padding:5px 10px 5px 5px;border:1px solid var(--border);border-radius:var(--radius)"><span style="aspect-ratio:16/9;border-radius:4px;background:var(--muted)"></span><span style="min-width:0"><b style="display:block;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Here Without You</b><span class="mono">3doorsdown · 3:56 · official</span></span><span style="width:18px;height:18px;border-radius:50%;border:1px solid var(--border)"></span></div>
+          <div style="display:grid;grid-template-columns:72px minmax(0,1fr) 18px;gap:10px;align-items:center;padding:5px 10px 5px 5px;border:1px solid var(--border);border-radius:var(--radius)"><span style="aspect-ratio:16/9;border-radius:4px;background:var(--muted)"></span><span style="min-width:0"><b style="display:block;font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Here Without You - Audio</b><span class="mono">Steady Audio Music · 3:56</span></span><span style="width:18px;height:18px;border-radius:50%;border:1px solid var(--border)"></span></div>
+        </div>
+        <div style="display:flex;gap:6px"><button class="btn btn-outline btn-sm">Paste another link</button><button class="btn btn-outline btn-sm">Skip</button></div>
+      </div>
       <div class="alert"><span>⚠︎</span><div><b>Tempo wasn't in the tab</b>Claude estimated 72 bpm from the song. Tap along to check it.</div></div>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-outline">Discard</button><button class="btn btn-primary">Save to Library</button></div>
     </div>
   </div></div>
-  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>Nothing is in the Library yet. The song still sits in <code>data/imports/7f2c/</code>. Your edits are checked against the same schema when you save.</div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>Nothing is in the Library yet. The song still sits in <code>data/imports/7f2c/</code>. Your edits are checked against the same schema when you save. The suggestions come from <code>GET /api/youtube/search</code> (yt-dlp, no download). With a recording picked, Save to Library saves the song, starts Auto-sync and opens <code>/songs/&lt;slug&gt;?autosync=&lt;job&gt;</code> with the panel showing progress. Skip saves exactly as before.</div></div>
 </template>
 
 <template data-step data-title="In the Library" data-who="You" data-actor="you">

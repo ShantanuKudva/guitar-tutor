@@ -3,11 +3,13 @@
 /*
  * The Play view (catalogue/pages/play.html): a sticky stage with the part picker, neck strip, fretboard,
  * tab + now/next chord and the transport, with the synced lyric sheet scrolling beneath.
- * Reads everything from <PlayerProvider>.
+ * Reads everything from <PlayerProvider>. With a sync (catalogue/pages/sync.html) the "Synced to recording"
+ * bar sits under the transport; Auto-sync from YouTube opens its panel under the stage.
  */
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AutoSyncPanel } from "@/components/sync/AutoSyncPanel";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { STRING_LONG_NAMES } from "@/lib/music/notes";
@@ -16,8 +18,11 @@ import { ChordDiagram } from "./ChordDiagram";
 import { LyricSheet } from "./LyricSheet";
 import { NeckStrip } from "./NeckStrip";
 import { usePlayerContext } from "./PlayerContext";
+import { sungLineAt } from "./sungLine";
+import { SyncBar } from "./SyncBar";
 import { TabView } from "./TabView";
 import { Transport } from "./Transport";
+import { useVocals } from "./useVocals";
 
 // react-guitar uses Emotion; keep it out of the server render.
 const Fretboard = dynamic(() => import("./Fretboard").then((m) => m.Fretboard), {
@@ -34,8 +39,11 @@ function isControl(t: EventTarget | null) {
   return t instanceof HTMLElement && !!t.closest("button, a, [role=slider], [role=switch], [role=radio], [role=button], [role=tab]");
 }
 
-export function PlayView({ className }: { className?: string }) {
+/** `slug` turns on Auto-sync from YouTube, which needs the song's API routes. */
+export function PlayView({ className, slug }: { className?: string; slug?: string }) {
   const p = usePlayerContext();
+  const [autoSyncOpen, setAutoSyncOpen] = useState(false);
+  const vocals = useVocals(p, { slug });
   const stageRef = useRef<HTMLDivElement>(null);
   const { song, riff, event, capo } = p;
   const keyRef = useRef(p);
@@ -78,6 +86,11 @@ export function PlayView({ className }: { className?: string }) {
   const section = p.line ? song.sections[p.line.sectionIndex] : undefined;
   const flats = /^[A-G](b|♭)/.test(song.meta.key) || song.meta.key.includes("♭");
   const allNotes = riff.events.flatMap((e) => e.notes);
+
+  // With a sync that knows when each line is sung, highlight the line the singer is on (pickups included),
+  // not the line whose bar is playing. The guitar still follows the bars.
+  const clock = p.syncClock();
+  const sungLine = clock && p.sync ? sungLineAt(p.sync.lines, clock.rec) : null;
 
   return (
     <div className={cn("relative", className)}>
@@ -154,9 +167,32 @@ export function PlayView({ className }: { className?: string }) {
             </div>
           </div>
 
-          <Transport player={p} />
+          <Transport
+            player={p}
+            onAutoSync={slug ? () => setAutoSyncOpen((v) => !v) : undefined}
+            autoSyncOpen={autoSyncOpen}
+          />
+          {p.sync ? <SyncBar player={p} song={song} vocals={vocals} /> : null}
         </div>
       </div>
+
+      {slug && autoSyncOpen ? (
+        <div className="bg-card mt-3 grid gap-2.5 rounded-[calc(var(--radius)+2px)] border px-3.5 py-3" data-testid="autosync-slot">
+          <h2 className="font-display text-[17px] font-bold">Auto-sync from YouTube</h2>
+          <AutoSyncPanel
+            slug={slug}
+            song={song}
+            onAccepted={(sync, bpm) => {
+              p.adoptSync(sync);
+              vocals.setOn(true);
+              setAutoSyncOpen(false);
+              // "Use the record's tempo" changed song.json's bpm; reload so the page uses it
+              if (bpm !== undefined) window.location.reload();
+            }}
+            onDiscarded={() => setAutoSyncOpen(false)}
+          />
+        </div>
+      ) : null}
 
       <div className="pt-[18px] pb-[50vh]">
         <LyricSheet
@@ -165,7 +201,7 @@ export function PlayView({ className }: { className?: string }) {
           part={p.part}
           pass={p.pass}
           slot={event.slot}
-          line={p.line}
+          line={sungLine ?? p.line}
           playing={p.playing}
           onSeek={p.seekLine}
           stageRef={stageRef}

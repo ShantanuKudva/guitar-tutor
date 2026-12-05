@@ -3,7 +3,7 @@
 
 export const MESSAGES = {
   offline: "You're offline. Check your connection and try again.",
-  tooLarge: "That file is too big. Use a PDF or photo under 20 MB.",
+  tooLarge: "That file is too big. Use a PDF, photo, Guitar Pro or MusicXML file under 20 MB.",
   rateLimited: "Claude is busy right now. Wait a minute and try again.",
   signIn: "Claude isn't signed in. Run `claude login` in a terminal, then try again.",
   server: "Something went wrong on our side. Try again in a moment.",
