@@ -120,7 +120,7 @@ export function importSystemPrompt(): string {
 WORKFLOW
 1. Read the source you are given (text in the prompt, a file to Read, or a URL to WebFetch).
 2. Build one song object following the schema below.
-3. Call mcp__gt__save_song with { "song": <the song object> }.
+3. Call mcp__gt__save_song with { "song": <the song object> }. When the prompt has a <user_notes> block, also pass "notesApplied" as the prompt describes.
 4. If the tool returns validation errors, read them, fix exactly those problems, and call it again. You have at most 3 attempts in total. Do not stop after a failed call without retrying, and do not retry with the same data.
 5. When the save succeeds, reply with one short sentence. Do not print the song JSON in your reply.
 

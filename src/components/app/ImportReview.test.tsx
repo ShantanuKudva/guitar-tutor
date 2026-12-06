@@ -153,4 +153,43 @@ describe("ImportReview", () => {
       method: "DELETE",
     });
   });
+
+  describe("notes for Claude", () => {
+    const base = { song, lesson: "", warnings: [] };
+
+    it("shows what changed because of the notes, with the notes text", () => {
+      wrap(
+        <ImportReview
+          jobId="job1"
+          draft={{
+            ...base,
+            notes: "Verse in triplets",
+            notesApplied: ["Verse riff written as 8th-note triplets", "Bridge in 6/8"],
+          }}
+        />,
+      );
+      const box = screen.getByRole("region", { name: "Changed because of your notes" });
+      expect(within(box).getByText("Verse riff written as 8th-note triplets")).toBeInTheDocument();
+      expect(within(box).getByText("Bridge in 6/8")).toBeInTheDocument();
+      expect(within(box).getByText("Verse in triplets")).toBeInTheDocument();
+      expect(screen.queryByText("Claude didn't change anything from your notes")).not.toBeInTheDocument();
+    });
+
+    it("warns when notes were given but nothing was applied", () => {
+      wrap(<ImportReview jobId="job1" draft={{ ...base, notes: "Swing feel", notesApplied: [] }} />);
+      expect(screen.getByText("Claude didn't change anything from your notes")).toBeInTheDocument();
+      expect(screen.getByText("Swing feel")).toBeInTheDocument();
+    });
+
+    it("says notes were ignored for score files", () => {
+      wrap(<ImportReview jobId="job1" draft={{ ...base, notes: "Swing feel", notesIgnored: true }} />);
+      expect(screen.getByText(/Your notes weren't used/)).toBeInTheDocument();
+      expect(screen.queryByText("Claude didn't change anything from your notes")).not.toBeInTheDocument();
+    });
+
+    it("shows nothing about notes when there were none", () => {
+      wrap(<ImportReview jobId="job1" draft={base} />);
+      expect(screen.queryByText(/your notes/i)).not.toBeInTheDocument();
+    });
+  });
 });

@@ -39,6 +39,13 @@ p{margin:0}
 .label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground)}
 .field{display:grid;gap:6px}
 .field>span{font-size:13px;font-weight:500}
+.ta{width:100%;min-height:78px;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--background);padding:8px 12px;font:inherit;font-size:13px;resize:vertical}
+.field .hint{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted-foreground)}
+.opt{font-weight:400;color:var(--muted-foreground)}
+.notes-card{display:grid;gap:6px;border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;font-size:13px}
+.notes-card q{display:block;color:var(--muted-foreground);font-style:italic;white-space:pre-wrap}
+.notes-card q::before,.notes-card q::after{content:""}
+.notes-card ul{margin:0;padding-left:18px}
 
 /* header */
 .top{border-bottom:1px solid var(--border)}
@@ -199,11 +206,13 @@ p{margin:0}
     <div class="or">or</div>
     <div class="drop">📄 Drop a PDF, photo, Guitar Pro or MusicXML file<br><span style="font-size:12px">PDF, photo, Guitar Pro or MusicXML · up to 20 MB</span></div>
     <label class="field"><span>Instrument</span><div class="seg"><button aria-pressed="true">Acoustic</button><button aria-pressed="false" disabled title="Coming later">Electric · soon</button></div></label>
+    <label class="field"><span>Notes for Claude <span class="opt">(optional)</span></span><textarea class="ta" maxlength="2000" placeholder="What you hear on the record, e.g. the verse riff is in triplets, the bridge is in 6/8, bends on the B string in the outro">The verse riff is in triplets, not straight 16ths. The bridge switches to 6/8. Bends on the B string in the outro.</textarea><span class="hint"><span>Claude uses these over the tab's spacing.</span><span class="mono">113 / 2000</span></span></label>
     <footer><button class="btn btn-outline">Cancel</button><button class="btn btn-primary">Import</button></footer>
   </div></div>
   <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>
     <ul><li><code>POST /api/import</code> creates an import id and saves what you gave it to <code>data/imports/&lt;id&gt;/source/</code> before anything else happens, so nothing is lost if a later step fails.</li>
-    <li>The browser opens an event stream (<code>GET /api/import/&lt;id&gt;/events</code>) and shows progress as it arrives.</li></ul></div></div>
+    <li>The browser opens an event stream (<code>GET /api/import/&lt;id&gt;/events</code>) and shows progress as it arrives.</li>
+    <li>Notes for Claude are optional, up to 2000 characters. They are saved in <code>input.json</code> so a retry keeps them, and Claude treats them as stronger evidence than the tab's spacing for meter, feel, faster notes and bends. Guitar Pro and MusicXML files ignore them, since the file is already exact.</li></ul></div></div>
 </template>
 
 <template data-step data-title="Read the sheet" data-who="Server" data-actor="server">
@@ -295,6 +304,9 @@ p{margin:0}
       <label class="field"><span>Categories</span><div class="chips"><span class="badge new">Fingerpicking ✕</span><span class="badge new">Arpeggios ✕</span><span class="badge">+ add</span></div></label>
       <label class="field"><span>Difficulty</span><div class="seg"><button aria-pressed="false">1</button><button aria-pressed="true">2</button><button aria-pressed="false">3</button><button aria-pressed="false">4</button><button aria-pressed="false">5</button></div></label>
       <div class="alert"><span>⚠︎</span><div><b>Tempo wasn't in the tab</b>Claude estimated 72 bpm from the song. Tap along to check it.</div></div>
+      <div class="notes-card"><b>Changed because of your notes</b><ul><li>Verse riff rewritten as 8th-note triplets</li><li>Bridge riff set to 6/8</li><li>Bends marked on the B string in the outro</li></ul><span class="label">Your notes</span><q>The verse riff is in triplets, not straight 16ths. The bridge switches to 6/8. Bends on the B string in the outro.</q></div>
+      <div class="alert"><span>⚠︎</span><div><b>Claude didn't change anything from your notes</b>Shown instead of the list above when notes were given but nothing was applied. Check the riffs before you save.</div></div>
+      <div class="alert"><span>ⓘ</span><div><b>Your notes weren't used</b>Guitar Pro and MusicXML files already have the exact rhythm, so notes don't change the music. Shown instead of the list for score files.</div></div>
       <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-outline">Discard</button><button class="btn btn-primary">Save to Library</button></div>
     </div>
   </div></div>
@@ -349,9 +361,14 @@ p{margin:0}
       <li class="warn"><span class="ic">!</span><div>Building the song<small>3 attempts · tab lines on the right edge were cut off in the photo</small></div><span class="mono">51s</span></li>
     </ul>
     <div class="alert err"><span>✕</span><div><b>The tab is cut off on the right</b>Claude could read the chords but not the end of each riff line. Take the photo again with the whole page in frame, or import a link to the same tab.</div></div>
-    <footer><button class="btn btn-outline">Close</button><button class="btn btn-outline">Try another file</button><button class="btn btn-primary">Retry</button></footer>
+    <footer><button class="btn btn-outline">Close</button><button class="btn btn-outline">Try another file</button><button class="btn btn-outline">Retry with notes</button><button class="btn btn-primary">Retry</button></footer>
+  </div>
+  <div class="dlg" style="margin-top:16px">
+    <header><h3>After "Retry with notes"</h3><p>The box opens prefilled with any earlier notes.</p></header>
+    <label class="field"><span>Notes for Claude <span class="opt">(optional)</span></span><textarea class="ta" maxlength="2000">The verse riff is in triplets, not straight 16ths.</textarea><span class="hint"><span>Claude uses these over the tab's spacing.</span><span class="mono">50 / 2000</span></span></label>
+    <footer><button class="btn btn-outline">Back</button><button class="btn btn-primary">Retry with these notes</button></footer>
   </div></div>
-  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>The import folder moves to <code>data/imports/failed/7f2c/</code> with the source and the last error. Retry runs the same import again from the saved source. If you're not signed in to Claude, this screen says to run <code>claude login</code> instead.</div></div>
+  <div class="behind"><span>⚙︎</span><div><div class="t">Behind the scenes</div>The import folder moves to <code>data/imports/failed/7f2c/</code> with the source and the last error. Retry runs the same import again from the saved source, with the same notes. Retry with notes sends new notes along (<code>POST /api/import/&lt;id&gt;/retry</code> with <code>{ notes }</code>). If you're not signed in to Claude, this screen says to run <code>claude login</code> instead.</div></div>
 </template>
 
 <!-- ============ architecture ============ -->

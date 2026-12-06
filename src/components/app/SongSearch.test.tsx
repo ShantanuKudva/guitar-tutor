@@ -290,6 +290,17 @@ describe("SongSearch", () => {
       ),
     ).toBeInTheDocument();
 
+    // The sheet asks for notes first and doesn't start until you choose.
+    expect(
+      within(sheet).getByRole("textbox", { name: /Notes for Claude/ }),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/import"),
+    ).toBe(false);
+    await user.click(
+      within(sheet).getByRole("button", { name: "Add without notes" }),
+    );
+
     await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
     const importCall = fetchMock.mock.calls.find(
       ([url]) => url === "/api/import",
@@ -297,6 +308,7 @@ describe("SongSearch", () => {
     const form = importCall[1].body as FormData;
     expect(form.get("url")).toBe(`${UG}/paper-lanterns-tab-103`);
     expect(form.get("instrument")).toBe("acoustic");
+    expect(form.get("notes")).toBeNull();
 
     const es = MockEventSource.instances[0];
     expect(es.url).toBe("/api/import/job42/events");
@@ -325,6 +337,47 @@ describe("SongSearch", () => {
     expect(
       await within(sheet).findByText("Check what Claude found"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SongSearch add flow with notes", () => {
+  beforeEach(() => {
+    MockEventSource.instances = [];
+    vi.stubGlobal("EventSource", MockEventSource);
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the typed notes with Add", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/search")) return json(results);
+      if (url === "/api/import" && init?.method === "POST")
+        return json({ id: "job43" });
+      return json({ error: "unexpected" }, 500);
+    });
+    const user = userEvent.setup();
+    renderSearch();
+    await user.type(
+      screen.getByRole("searchbox", { name: "Find a new song" }),
+      "paper lanterns",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Add Tab ver 2 to library" }),
+    );
+    const sheet = await screen.findByRole("dialog");
+    const box = within(sheet).getByRole("textbox", { name: /Notes for Claude/ });
+    await user.type(box, "  The verse is in triplets  ");
+    expect(within(sheet).getByText("28 / 2000")).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(MockEventSource.instances).toHaveLength(1));
+    const form = fetchMock.mock.calls.find(([url]) => url === "/api/import")![1]
+      .body as FormData;
+    expect(form.get("notes")).toBe("The verse is in triplets");
   });
 });
 

@@ -3,9 +3,10 @@ import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { Instrument, Song } from "@/lib/song/schema";
 
+/** notes: what the user hears on the record ("Notes for Claude"), trimmed, at most 2000 characters. */
 export type ImportInput =
-  | { kind: "url"; url: string; instrument?: Instrument }
-  | { kind: "file"; fileName: string; data: Buffer; instrument?: Instrument };
+  | { kind: "url"; url: string; instrument?: Instrument; notes?: string }
+  | { kind: "file"; fileName: string; data: Buffer; instrument?: Instrument; notes?: string };
 
 export type StepName = "save" | "read" | "build" | "lesson";
 export type StepStatus = "running" | "ok" | "warn" | "error";
@@ -16,6 +17,12 @@ export type Draft = {
   warnings: string[];
   /** Guitar Pro / MusicXML imports from files with several tracks: the track the song was built from. */
   track?: string;
+  /** The user's notes for Claude, when they gave any. */
+  notes?: string;
+  /** What Claude changed because of the notes (from save_song's notesApplied). */
+  notesApplied?: string[];
+  /** Guitar Pro / MusicXML: the notes were not used because the file is exact. */
+  notesIgnored?: boolean;
 };
 
 export type ImportEvent =
@@ -90,7 +97,9 @@ export function emit(id: string, ev: ImportEvent): void {
   if (!job || job.endedAt) return;
   job.events.push(ev);
   if (ev.type === "draft") {
-    job.draft = { song: ev.song, lesson: ev.lesson, warnings: ev.warnings, ...(ev.track ? { track: ev.track } : {}) };
+    const draft: Draft & { type?: string } = { ...ev };
+    delete draft.type;
+    job.draft = draft;
     job.status = "draft";
   }
   if (ev.type === "error") job.status = "error";

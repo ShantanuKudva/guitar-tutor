@@ -25,6 +25,7 @@ import {
   startImport,
   type ImportRunView,
 } from "./ImportRun";
+import { NotesField } from "./NotesField";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const FILE_EXT =
@@ -75,6 +76,7 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
   const [dragging, setDragging] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [source, setSource] = useState("");
+  const [notes, setNotes] = useState("");
 
   const start = useMutation({
     mutationFn: startImport,
@@ -91,6 +93,7 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
     setFileError(null);
     setJobId(null);
     setSource("");
+    setNotes("");
     start.reset();
   };
 
@@ -127,10 +130,10 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
     if (!canImport) return;
     if (file) {
       setSource(file.name);
-      start.mutate({ file, instrument: "acoustic" });
+      start.mutate({ file, instrument: "acoustic", notes });
     } else {
       setSource(new URL(trimmedUrl).hostname.replace(/^www\./, ""));
-      start.mutate({ url: trimmedUrl, instrument: "acoustic" });
+      start.mutate({ url: trimmedUrl, instrument: "acoustic", notes });
     }
   };
 
@@ -167,7 +170,7 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
       </DialogTrigger>
       <DialogContent
         className={cn(
-          "gap-4",
+          "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto",
           view === "review" ? "sm:max-w-3xl" : "sm:max-w-lg",
         )}
         onInteractOutside={(e) => {
@@ -290,6 +293,8 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
               </ToggleGroup>
             </div>
 
+            <NotesField value={notes} onChange={setNotes} />
+
             {start.error && (
               <ErrorAlert
                 {...splitHeadline(
@@ -344,6 +349,7 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
             onViewChange={setView}
             onClose={() => onOpenChange(false)}
             onTryAnother={tryAnother}
+            notes={notes}
             onFinished={() => {
               reset();
               setOpen(false);

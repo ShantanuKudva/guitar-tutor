@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { Loader2, TriangleAlert } from "lucide-react";
+import { Info, Loader2, NotebookPen, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -79,6 +79,72 @@ function dynamicsSummary(song: Song): ReactNode[] {
       <i className="font-serif">{g.dynamic}</i> {g.riffs.join(", ")}
     </span>
   ));
+}
+
+/** What Claude did with the user's notes for Claude. Nothing when there were no notes. */
+export function NotesOutcome({ draft }: { draft: ImportDraft }) {
+  const notes = draft.notes?.trim();
+  if (!notes) return null;
+  const applied = draft.notesApplied ?? [];
+  const yourNotes = (
+    <div className="grid gap-1">
+      <span className="text-muted-foreground text-xs font-medium">
+        Your notes
+      </span>
+      <blockquote className="text-muted-foreground border-l-2 pl-3 text-sm whitespace-pre-wrap italic">
+        {notes}
+      </blockquote>
+    </div>
+  );
+
+  if (draft.notesIgnored)
+    return (
+      <Alert>
+        <Info aria-hidden />
+        <AlertDescription className="text-foreground grid gap-2">
+          <p>
+            Your notes weren&apos;t used. Guitar Pro and MusicXML files already
+            have the exact rhythm, so notes don&apos;t change the music.
+          </p>
+          {yourNotes}
+        </AlertDescription>
+      </Alert>
+    );
+
+  if (applied.length === 0)
+    return (
+      <Alert>
+        <TriangleAlert aria-hidden />
+        <AlertDescription className="text-foreground grid gap-2">
+          <p className="font-medium">
+            Claude didn&apos;t change anything from your notes
+          </p>
+          <p className="text-muted-foreground">
+            Check the riffs before you save, or discard and import again with
+            clearer notes.
+          </p>
+          {yourNotes}
+        </AlertDescription>
+      </Alert>
+    );
+
+  return (
+    <section
+      aria-label="Changed because of your notes"
+      className="bg-card grid gap-2 rounded-(--radius) border p-3 text-sm"
+    >
+      <h4 className="flex items-center gap-2 font-medium">
+        <NotebookPen aria-hidden className="text-primary size-4" />
+        Changed because of your notes
+      </h4>
+      <ul className="grid list-disc gap-0.5 pl-5">
+        {applied.map((a, i) => (
+          <li key={i}>{a}</li>
+        ))}
+      </ul>
+      {yourNotes}
+    </section>
+  );
 }
 
 function EstimatedBadge() {
@@ -262,6 +328,8 @@ export function ImportReview({
               </AlertDescription>
             </Alert>
           ))}
+
+          <NotesOutcome draft={draft} />
 
           {save.error && (
             <ErrorAlert

@@ -128,6 +128,14 @@ main{padding-block:32px 48px}
 @media (max-width:640px){.review{grid-template-columns:1fr}}
 .rv{border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:10px;align-content:start}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.ta{width:100%;min-height:96px;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--background);padding:8px 12px;font:inherit;font-size:13px;resize:vertical}
+.nfield{display:grid;gap:6px}
+.nfield>span{font-size:13px;font-weight:500}
+.nfield .hint{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted-foreground)}
+.notes-card{display:grid;gap:6px;border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;font-size:13px}
+.notes-card ul{margin:0;padding-left:18px}
+.notes-card q{display:block;color:var(--muted-foreground);font-style:italic;white-space:pre-wrap}
+.notes-card q::before,.notes-card q::after{content:""}
 .kv dt{color:var(--muted-foreground)} .kv dd{margin:0;font-weight:500}
 .flag{color:oklch(.6 .14 70);font-size:12px}
 .notes{border-left:3px solid var(--primary);background:var(--card);padding:10px 14px;border-radius:0 var(--radius) var(--radius) 0;font-size:13px;margin-top:28px;display:grid;gap:4px}
@@ -148,6 +156,7 @@ main{padding-block:32px 48px}
       <button data-state="none" aria-pressed="false">No results</button>
       <button data-state="offline" aria-pressed="false">Offline</button>
       <button data-state="down" aria-pressed="false">Site unreachable</button>
+      <button data-state="notes" aria-pressed="false">Adding: notes</button>
       <button data-state="progress" aria-pressed="false">Adding: progress</button>
       <button data-state="review" aria-pressed="false">Adding: review</button>
     </div>
@@ -190,7 +199,7 @@ main{padding-block:32px 48px}
       <li>Typing waits 350 ms, then calls <code>GET /api/search?q=</code>. The server reads Ultimate Guitar's search page (its <code>.js-store</code> JSON), groups versions by song and ranks them. Results are cached for an hour.</li>
       <li>Versions are ranked most practice-friendly first: tabs with lyrics, then tabs, then chords, each by rating weighted by votes. Guitar Pro and Official versions come last and can't be added.</li>
       <li>"In library" means a saved song has the same slug as the result, or was imported from that exact link.</li>
-      <li>"Add to library" posts the link to <code>/api/import</code> and opens the same progress and review as the Import dialog, in a side sheet.</li>
+      <li>"Add to library" first asks for optional notes for Claude ("Add" or "Add without notes"), then posts the link to <code>/api/import</code> and opens the same progress and review as the Import dialog, in a side sheet.</li>
       <li>The library filter below still filters your saved songs only.</li>
     </ul>
   </div>
@@ -298,6 +307,12 @@ main{padding-block:32px 48px}
   </div>
 </template>
 
+<template id="s-notes">
+  <p class="sub" style="font-size:13px">Tabs often don't show the real rhythm. Tell Claude what you hear on the record and it uses that over the tab's spacing.</p>
+  <label class="nfield"><span>Notes for Claude (optional)</span><textarea class="ta" maxlength="2000" placeholder="What you hear on the record, e.g. the verse riff is in triplets, the bridge is in 6/8, bends on the B string in the outro"></textarea><span class="hint"><span>Up to 2000 characters.</span><span class="mono">0 / 2000</span></span></label>
+</template>
+<template id="f-notes"><button class="btn btn-outline">Add without notes</button><button class="btn btn-primary">Add</button></template>
+
 <template id="s-progress">
   <div class="progress"><i style="width:45%"></i></div>
   <ol class="steps">
@@ -325,6 +340,7 @@ main{padding-block:32px 48px}
       <span class="label">Categories</span>
       <div><span class="badge">Strumming</span> <span class="badge outline">Fingerpicking</span></div>
       <span class="label">Difficulty</span><div>2 of 5</div>
+      <div class="notes-card"><b>Changed because of your notes</b><ul><li>Verse riff rewritten as 8th-note triplets</li><li>Bridge riff set to 6/8</li></ul><span class="label">Your notes</span><q>Verse is in triplets. The bridge is in 6/8.</q></div>
     </div>
   </div>
 </template>
@@ -347,7 +363,7 @@ main{padding-block:32px 48px}
 
   function show(state) {
     [...$("stateSeg").children].forEach((x) => x.setAttribute("aria-pressed", x.dataset.state === state));
-    const sheet = state === "progress" || state === "review";
+    const sheet = state === "notes" || state === "progress" || state === "review";
     const listState = sheet ? "results" : state;
     $("q").value = listState === "idle" ? "" : "paper lanterns";
     $("spin").hidden = listState !== "loading";

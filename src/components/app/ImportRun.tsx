@@ -8,6 +8,7 @@ import { fetchJson, HttpError, MESSAGES } from "@/lib/http";
 import { ErrorAlert, splitHeadline } from "./ErrorAlert";
 import { ImportProgress } from "./ImportProgress";
 import { ImportReview } from "./ImportReview";
+import { NotesField } from "./NotesField";
 import { type ImportDraft, type ImportFailure } from "./import-types";
 
 export type ImportRunView = "progress" | "review" | "failed";
@@ -17,11 +18,15 @@ export async function startImport(input: {
   url?: string;
   file?: File;
   instrument: string;
+  /** Notes for Claude: what the user hears on the record. */
+  notes?: string;
 }): Promise<string> {
   const form = new FormData();
   if (input.file) form.append("file", input.file);
   else if (input.url) form.append("url", input.url);
   form.append("instrument", input.instrument);
+  const notes = input.notes?.trim();
+  if (notes) form.append("notes", notes);
   const { id } = await fetchJson<{ id?: string }>("/api/import", {
     method: "POST",
     body: form,
@@ -30,10 +35,23 @@ export async function startImport(input: {
   return id;
 }
 
-async function retryImport(jobId: string): Promise<string> {
+/** notes: undefined keeps the saved notes; a string replaces them. */
+async function retryImport({
+  jobId,
+  notes,
+}: {
+  jobId: string;
+  notes?: string;
+}): Promise<string> {
   const { id } = await fetchJson<{ id?: string }>(
     `/api/import/${encodeURIComponent(jobId)}/retry`,
-    { method: "POST" },
+    notes === undefined
+      ? { method: "POST" }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes: notes.trim() }),
+        },
   );
   if (!id) throw new HttpError(500, "server_error", MESSAGES.server);
   return id;
@@ -67,6 +85,8 @@ type ImportRunProps = {
   onFinished: () => void;
   /** Wraps the action buttons, e.g. in a DialogFooter. */
   footer?: (children: ReactNode) => ReactNode;
+  /** The notes the import started with, to prefill "Retry with notes". */
+  notes?: string;
 };
 
 /** The import after it starts: live progress, then the review, or the failure with retry. */
@@ -79,8 +99,13 @@ export function ImportRun({
   tryAnotherLabel = "Try another file",
   onFinished,
   footer = defaultFooter,
+  notes: initialNotes = "",
 }: ImportRunProps) {
   const [view, setViewState] = useState<ImportRunView>("progress");
+  /** The notes the current job runs with. */
+  const [notes, setNotes] = useState(initialNotes);
+  /** The "Retry with notes" box is open, with this draft. */
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const [draft, setDraft] = useState<ImportDraft | null>(null);
   const [failure, setFailure] = useState<ImportFailure | null>(null);
 
@@ -91,7 +116,9 @@ export function ImportRun({
 
   const retry = useMutation({
     mutationFn: retryImport,
-    onSuccess: (id) => {
+    onSuccess: (id, vars) => {
+      if (vars.notes !== undefined) setNotes(vars.notes.trim());
+      setNotesDraft(null);
       setFailure(null);
       setView("progress");
       onJobId(id);
@@ -131,32 +158,75 @@ export function ImportRun({
               {...splitHeadline(retry.error.message, "Retry didn't start")}
             />
           )}
-          {footer(
+          {notesDraft !== null ? (
             <>
-              <Button variant="outline" onClick={onClose}>
-                Close
-              </Button>
-              {onTryAnother && (
-                <Button variant="outline" onClick={onTryAnother}>
-                  {tryAnotherLabel}
-                </Button>
+              <NotesField
+                value={notesDraft}
+                onChange={setNotesDraft}
+                autoFocus
+              />
+              {footer(
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={() => setNotesDraft(null)}
+                    disabled={retry.isPending}
+                  >
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => retry.mutate({ jobId, notes: notesDraft })}
+                    disabled={retry.isPending}
+                  >
+                    {retry.isPending && (
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                        aria-hidden
+                      />
+                    )}
+                    Retry with these notes
+                  </Button>
+                </>,
               )}
-              {failure.retryable && (
-                <Button
-                  onClick={() => retry.mutate(jobId)}
-                  disabled={retry.isPending}
-                >
-                  {retry.isPending && (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                      aria-hidden
-                    />
-                  )}
-                  Retry
+            </>
+          ) : (
+            footer(
+              <>
+                <Button variant="outline" onClick={onClose}>
+                  Close
                 </Button>
-              )}
-            </>,
+                {onTryAnother && (
+                  <Button variant="outline" onClick={onTryAnother}>
+                    {tryAnotherLabel}
+                  </Button>
+                )}
+                {failure.retryable && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setNotesDraft(notes)}
+                    disabled={retry.isPending}
+                  >
+                    Retry with notes
+                  </Button>
+                )}
+                {failure.retryable && (
+                  <Button
+                    onClick={() => retry.mutate({ jobId })}
+                    disabled={retry.isPending}
+                  >
+                    {retry.isPending && (
+                      <Loader2
+                        data-icon="inline-start"
+                        className="animate-spin"
+                        aria-hidden
+                      />
+                    )}
+                    Retry
+                  </Button>
+                )}
+              </>,
+            )
           )}
         </>
       )}

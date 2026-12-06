@@ -20,6 +20,12 @@ export type ImportDraft = {
   warnings: string[];
   /** Guitar Pro / MusicXML files with several tracks: the track the song was built from. */
   track?: string;
+  /** The user's notes for Claude, when they gave any. */
+  notes?: string;
+  /** What Claude changed because of the notes. */
+  notesApplied?: string[];
+  /** Guitar Pro / MusicXML: the notes were not used because the file is exact. */
+  notesIgnored?: boolean;
 };
 export type ImportDraftEvent = { type: "draft" } & ImportDraft;
 export type ImportFailure = { message: string; retryable: boolean };

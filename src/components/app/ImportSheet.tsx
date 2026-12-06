@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -18,6 +18,7 @@ import {
   startImport,
   type ImportRunView,
 } from "./ImportRun";
+import { NotesField } from "./NotesField";
 
 export type ImportTarget = {
   url: string;
@@ -28,12 +29,12 @@ export type ImportTarget = {
 };
 
 type ImportSheetProps = {
-  /** The version to import. The import starts as soon as this is set. */
+  /** The version to import. The sheet opens on the notes box; the import starts from there. */
   target: ImportTarget | null;
   onClose: () => void;
 };
 
-/** Imports a link without the Import dialog: progress, then review, in a side sheet. */
+/** Imports a link without the Import dialog: notes for Claude, then progress, then review, in a side sheet. */
 export function ImportSheet({ target, onClose }: ImportSheetProps) {
   return target ? (
     <ImportSheetBody key={target.url} target={target} onClose={onClose} />
@@ -49,20 +50,20 @@ function ImportSheetBody({
 }) {
   const [jobId, setJobId] = useState<string | null>(null);
   const [view, setView] = useState<ImportRunView>("progress");
+  const [notes, setNotes] = useState("");
+  /** The notes the import was started with; null until "Add" or "Add without notes". */
+  const [sent, setSent] = useState<string | null>(null);
 
   const start = useMutation({
     mutationFn: startImport,
     onSuccess: setJobId,
   });
-
-  // Start once when the sheet opens for this target.
-  const started = useRef(false);
   const { mutate } = start;
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    mutate({ url: target.url, instrument: "acoustic" });
-  }, [mutate, target.url]);
+  const begin = (withNotes: string) => {
+    const n = withNotes.trim();
+    setSent(n);
+    mutate({ url: target.url, instrument: "acoustic", notes: n });
+  };
 
   const close = () => {
     // Closing while an import is running or waiting for review throws it away.
@@ -72,6 +73,7 @@ function ImportSheetBody({
   };
 
   const busy = start.isPending || (jobId !== null && view !== "failed");
+  const asking = sent === null;
 
   return (
     <Sheet open onOpenChange={(open) => !open && close()}>
@@ -98,6 +100,32 @@ function ImportSheetBody({
         </SheetHeader>
 
         <div className="grid flex-1 content-start gap-4 overflow-y-auto px-5 py-5">
+          {asking && (
+            <form
+              className="grid gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                begin(notes);
+              }}
+            >
+              <p className="text-muted-foreground text-sm">
+                Tabs often don&apos;t show the real rhythm. Tell Claude what
+                you hear on the record and it uses that over the tab&apos;s
+                spacing.
+              </p>
+              <NotesField value={notes} onChange={setNotes} autoFocus />
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => begin("")}
+                >
+                  Add without notes
+                </Button>
+                <Button type="submit">Add</Button>
+              </div>
+            </form>
+          )}
           {!jobId && start.isPending && (
             <p className="text-muted-foreground flex items-center gap-2 text-sm">
               <Loader2 aria-hidden className="size-4 animate-spin" />
@@ -112,7 +140,11 @@ function ImportSheetBody({
                   "The import didn't start",
                 )}
                 onRetry={() =>
-                  mutate({ url: target.url, instrument: "acoustic" })
+                  mutate({
+                    url: target.url,
+                    instrument: "acoustic",
+                    notes: sent ?? "",
+                  })
                 }
                 retrying={start.isPending}
               />
@@ -130,6 +162,7 @@ function ImportSheetBody({
               onViewChange={setView}
               onClose={close}
               onFinished={onClose}
+              notes={sent ?? ""}
             />
           )}
         </div>
