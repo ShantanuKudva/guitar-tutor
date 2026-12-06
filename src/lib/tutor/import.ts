@@ -137,20 +137,57 @@ export function countLyricLines(text: string): number {
     while (j >= 0 && !lines[j].trim()) j--;
     if (j >= 0 && isChordLine(lines[j])) count++;
   }
-  // a sheet without the chords-over-lyrics layout (lyrics written between tab blocks): count wordy lines
-  return count >= 4 ? count : lines.filter(isWordy).length;
+  if (count >= 4) return count;
+  // A sheet without the chords-over-lyrics layout (lyrics written between tab blocks): count wordy lines,
+  // but skip the header before the first [Section] marker and lines that read like the tabber's notes.
+  const firstSection = lines.findIndex((l) => /^\s*\[[^\]]+\]\s*$/.test(l));
+  return lines.filter(
+    (l, i) => i > firstSection && isWordy(l) && !looksLikeNote(l),
+  ).length;
+}
+
+/** Whether countLyricLines had to fall back to counting wordy lines (a rough count). */
+export function lyricCountIsRough(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  const chordLine = (l: string) => {
+    const tokens = l.trim().split(/\s+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every((t) => CHORD_TOKEN.test(t));
+  };
+  let pairs = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim() || chordLine(lines[i])) continue;
+    let j = i - 1;
+    while (j >= 0 && !lines[j].trim()) j--;
+    if (j >= 0 && chordLine(lines[j])) pairs++;
+  }
+  return pairs < 4;
+}
+
+/** A line that reads like the tabber's notes rather than a sung lyric. */
+function looksLikeNote(l: string): boolean {
+  const t = l.trim();
+  return (
+    /\b(tuning|capo|tabbed|tab by|transcribed|play|repeat|x\d|\d+x|let ring|palm mute|strum|intro|outro|riff|solo|chorus|verse|bridge|fill|hammer|pull|slide)\b/i.test(
+      t,
+    ) ||
+    /[!?]{2,}\s*$/.test(t) ||
+    /:\s*$/.test(t) ||
+    /^[^a-z]*$/.test(t) // all capitals, numbers or symbols
+  );
 }
 
 /** The song must keep (nearly) every sung line of the source. Claude must never drop lyrics to pass checks. */
 export function lyricCoverageProblems(
   song: Song,
   sourceLines: number,
+  rough = false,
 ): string[] {
   if (sourceLines < 4) return [];
   const sung = song.sections
     .flatMap((s) => s.lines)
     .filter((l) => l.lyric.trim().split(/\s+/).length >= 2).length;
-  if (sung >= Math.ceil(sourceLines * 0.8)) return [];
+  // a rough count (no chords-over-lyrics layout) gets more slack
+  if (sung >= Math.ceil(sourceLines * (rough ? 0.7 : 0.8))) return [];
   return [
     `lyrics are missing: the source has ${sourceLines} sung lines but the song has ${sung}. Put every lyric line back exactly as the source has it, one line per sung phrase. Never drop or shorten lyrics to pass a check; change riffs, slot ranges or the arrangement instead.`,
   ];
@@ -745,6 +782,7 @@ export async function runImport(id: string): Promise<void> {
     let prompt: string;
     let readDoneByServer = false;
     let sourceLyricLines = 0;
+    let sourceLyricRough = false;
     if (input.kind === "url" && isUltimateGuitarUrl(input.url)) {
       step("read", "running", {
         label: "Reading the tab",
@@ -774,6 +812,7 @@ export async function runImport(id: string): Promise<void> {
       });
       readDoneByServer = true;
       sourceLyricLines = countLyricLines(tab.tabText);
+      sourceLyricRough = lyricCountIsRough(tab.tabText);
       prompt = buildImportPrompt(input, { now, tab });
     } else if (input.kind === "url") {
       step("read", "running", {
@@ -813,7 +852,7 @@ export async function runImport(id: string): Promise<void> {
         return final;
       },
       MAX_SAVE_ATTEMPTS,
-      (song) => lyricCoverageProblems(song, sourceLyricLines),
+      (song) => lyricCoverageProblems(song, sourceLyricLines, sourceLyricRough),
     );
 
     const readRunning = () => !readDoneByServer;
