@@ -4,6 +4,8 @@ import { ImportDialog } from "@/components/app/ImportDialog";
 import { LibraryGrid } from "@/components/app/LibraryGrid";
 import { SongSearch, type LibraryRef } from "@/components/app/SongSearch";
 import { TopBar } from "@/components/app/TopBar";
+// Bento.Item is a static property, which the client boundary drops; server components import BentoItem.
+import { Bento, BentoItem } from "@/components/shared/bento";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ensureSeeded, listSongs } from "@/lib/song/store";
 
@@ -48,27 +50,43 @@ async function Library() {
     slug: e.slug,
     source: e.song?.meta.source ?? e.hint?.source,
   }));
+  // One bento for the page: "Find a new song" adds songs, "Your songs" filters
+  // the ones already saved. Each is a full-width item so the two read as separate.
   return (
-    <>
-      <SongSearch library={library} />
-      <LibraryGrid entries={entries} now={now} />
-    </>
+    <Bento className="gap-7">
+      <BentoItem>
+        <SongSearch library={library} />
+      </BentoItem>
+      <BentoItem>
+        <LibraryGrid entries={entries} now={now} />
+      </BentoItem>
+    </Bento>
   );
 }
 
 function LibrarySkeleton() {
   return (
-    <div className="grid gap-4" aria-busy="true" aria-label="Loading songs">
-      <Skeleton className="mb-7 h-11 w-full max-w-[560px]" />
-      <div className="flex gap-2.5">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-8 w-64" />
-      </div>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-[92px]" />
-        ))}
-      </div>
-    </div>
+    <Bento className="gap-7" aria-busy="true" aria-label="Loading songs">
+      <BentoItem>
+        <Skeleton className="h-[140px] w-full" />
+      </BentoItem>
+      <BentoItem className="grid gap-3">
+        <Skeleton className="h-6 w-40" />
+        <div className="flex gap-2.5">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-8 w-64" />
+        </div>
+        <Bento>
+          <BentoItem span={8} md={12}>
+            <Skeleton className="h-[200px]" />
+          </BentoItem>
+          {[0, 1].map((i) => (
+            <BentoItem key={i} span={4} md={6}>
+              <Skeleton className="h-[200px]" />
+            </BentoItem>
+          ))}
+        </Bento>
+      </BentoItem>
+    </Bento>
   );
 }

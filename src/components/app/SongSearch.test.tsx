@@ -130,7 +130,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "paper lanterns",
     );
     expect(searchCalls()).toHaveLength(0);
@@ -144,7 +144,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "p",
     );
     await new Promise((r) => setTimeout(r, 500));
@@ -156,7 +156,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "paper lanterns",
     );
     const list = await screen.findByRole("list", { name: "Search results" });
@@ -220,7 +220,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "zzqx",
     );
     expect(await screen.findByText("No songs found")).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "paper lanterns",
     );
     expect(
@@ -257,7 +257,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "paper lanterns",
     );
     expect(await screen.findByText("You're offline")).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe("SongSearch", () => {
     const user = userEvent.setup();
     renderSearch();
     await user.type(
-      screen.getByRole("searchbox", { name: "Find a song" }),
+      screen.getByRole("searchbox", { name: "Find a new song" }),
       "paper lanterns",
     );
     await user.click(

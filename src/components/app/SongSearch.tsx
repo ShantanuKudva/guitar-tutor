@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Search, SearchX } from "lucide-react";
+import { Loader2, Plus, Search, SearchX } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -107,32 +107,46 @@ export function SongSearch({ library }: { library: LibraryRef[] }) {
   const loading = active && search.isFetching;
 
   return (
-    <section aria-label="Find a song" className="mb-7 grid gap-3">
-      <div className="grid gap-2">
-        <div className="relative max-w-[560px]">
-          <Search
-            aria-hidden
-            className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2"
-          />
-          <Input
-            type="search"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Find a song by title"
-            aria-label="Find a song"
-            className="h-11 rounded-(--radius) pr-10 pl-10 text-[15px]"
-          />
-          {(loading || typing) && (
-            <Loader2
-              aria-hidden
-              className="text-muted-foreground absolute top-1/2 right-3 size-[18px] -translate-y-1/2 animate-spin"
-            />
-          )}
+    <section
+      aria-labelledby="find-new-song"
+      className="border-primary/35 bg-primary/[0.06] grid min-w-0 gap-3 rounded-[calc(var(--radius)+4px)] border px-4 py-4 sm:px-5"
+    >
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="bg-primary text-primary-foreground grid size-9 shrink-0 place-items-center rounded-[10px]">
+          <Plus aria-hidden className="size-[18px]" />
+        </span>
+        <div className="min-w-0">
+          <h2
+            id="find-new-song"
+            className="font-display text-[19px] leading-tight font-bold tracking-[-0.01em]"
+          >
+            Find a new song
+          </h2>
+          <p className="text-muted-foreground text-[13px]">
+            Search Ultimate Guitar, pick a version, and Guitar Tutor adds it to
+            your library.
+          </p>
         </div>
-        <p className="text-muted-foreground text-[12.5px]">
-          Searches Ultimate Guitar. Pick a version and Guitar Tutor imports it
-          for you.
-        </p>
+      </div>
+      <div className="relative max-w-[620px] min-w-0">
+        <Search
+          aria-hidden
+          className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2"
+        />
+        <Input
+          type="search"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Song title, for example Wonderwall"
+          aria-label="Find a new song"
+          className="bg-background dark:bg-background h-11 rounded-(--radius) pr-10 pl-10 text-[15px]"
+        />
+        {(loading || typing) && (
+          <Loader2
+            aria-hidden
+            className="text-muted-foreground absolute top-1/2 right-3 size-[18px] -translate-y-1/2 animate-spin"
+          />
+        )}
       </div>
 
       {active && (

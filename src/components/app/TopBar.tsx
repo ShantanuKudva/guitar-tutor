@@ -15,7 +15,7 @@ type TopBarProps = {
 export function TopBar({ importSlot }: TopBarProps) {
   return (
     <header className="border-border bg-background border-b">
-      <div className="mx-auto flex h-14 max-w-[1180px] items-center gap-3.5 px-4">
+      <div className="mx-auto flex min-h-14 max-w-[1180px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-2">
         <Link
           href="/"
           className="font-display flex items-center gap-2 text-[17px] font-bold whitespace-nowrap"
@@ -23,7 +23,7 @@ export function TopBar({ importSlot }: TopBarProps) {
           <Guitar aria-hidden className="text-primary size-[22px]" />
           Guitar Tutor
         </Link>
-        <nav aria-label="Main">
+        <nav aria-label="Main" className="hidden sm:block">
           <Link
             href="/"
             className="text-muted-foreground hover:text-foreground rounded-[calc(var(--radius)-2px)] px-2.5 py-1.5 font-medium transition-colors"
