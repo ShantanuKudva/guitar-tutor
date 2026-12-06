@@ -9,6 +9,7 @@ import { SongSchema, formatSongErrors, type Song } from "./schema";
  *   songs/<slug>/song.json, lesson.md, chat.json, source/
  *   imports/<id>/            an import in progress (its input files)
  *   imports/failed/<id>/     a failed import, plus error.txt
+ *   trash/<slug>__<time>/    a deleted song, restorable (see deleteSong)
  *   .seeded                  marker written by ensureSeeded()
  */
 
@@ -212,4 +213,97 @@ export async function moveImportToSong(id: string, slug: string): Promise<string
   await fs.rm(to, { recursive: true, force: true });
   await fs.rename(from, to);
   return to;
+}
+
+/*
+ * Trash: deleting a song moves songs/<slug> to trash/<slug>__<timestamp>, so it can be restored.
+ * The timestamp is ISO 8601 UTC with ":" and "." swapped for "-" so the id is safe in a URL and a
+ * file name, e.g. "capo-study-no-1__2026-12-06T10-15-30-123Z".
+ */
+const trashDir = () => path.join(dataRoot(), "trash");
+const TRASH_ID_RE = /^([a-z0-9][a-z0-9-]{0,127})__(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)$/;
+
+export type TrashEntry = { id: string; slug: string; deletedAt: string; title?: string };
+
+/** restoreSong() refuses to overwrite: a song with the same slug is in the library again. */
+export class SongExistsError extends Error {
+  constructor(readonly slug: string) {
+    super(`a song with slug "${slug}" already exists`);
+    this.name = "SongExistsError";
+  }
+}
+
+function parseTrashId(id: string): { slug: string; deletedAt: string } | null {
+  const m = TRASH_ID_RE.exec(id);
+  if (!m) return null;
+  const [, slug, stamp] = m;
+  const deletedAt = stamp.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+  return Number.isFinite(Date.parse(deletedAt)) ? { slug, deletedAt } : null;
+}
+
+/** Moves songs/<slug> to the trash. Returns the trash id, or null when there is no such song. */
+export async function deleteSong(slug: string): Promise<string | null> {
+  if (!isValidSlug(slug)) return null;
+  const from = songDir(slug);
+  if (!(await exists(from))) return null;
+  await fs.mkdir(trashDir(), { recursive: true });
+  let t = Date.now();
+  let id = "";
+  // Two deletes of the same slug in one millisecond would collide; step the clock until free.
+  do id = `${slug}__${new Date(t++).toISOString().replace(/[:.]/g, "-")}`;
+  while (await exists(path.join(trashDir(), id)));
+  await fs.rename(from, path.join(trashDir(), id));
+  return id;
+}
+
+/**
+ * Moves a trashed song back to songs/<slug>. Returns the slug, or null for an unknown id.
+ * Throws SongExistsError when a song with that slug is in the library again.
+ */
+export async function restoreSong(trashId: string): Promise<string | null> {
+  const parsed = parseTrashId(trashId);
+  if (!parsed) return null;
+  const from = path.join(trashDir(), trashId);
+  if (!(await exists(from))) return null;
+  const to = songDir(parsed.slug);
+  if (await exists(to)) throw new SongExistsError(parsed.slug);
+  await fs.mkdir(songsDir(), { recursive: true });
+  try {
+    await fs.rename(from, to);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOTEMPTY" || code === "EEXIST") throw new SongExistsError(parsed.slug);
+    throw e;
+  }
+  return parsed.slug;
+}
+
+/** Everything in the trash, newest first. `title` comes from song.json when it can still be read. */
+export async function listTrash(): Promise<TrashEntry[]> {
+  let names: string[];
+  try {
+    names = (await fs.readdir(trashDir(), { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw e;
+  }
+  const entries = await Promise.all(
+    names.map(async (id): Promise<TrashEntry | null> => {
+      const parsed = parseTrashId(id);
+      if (!parsed) return null;
+      let title: string | undefined;
+      const text = await readText(path.join(trashDir(), id, "song.json"));
+      if (text !== null) {
+        try {
+          title = readHint(JSON.parse(text))?.title;
+        } catch {
+          // Unreadable JSON: no title, the caller falls back to the slug.
+        }
+      }
+      return { id, ...parsed, ...(title ? { title } : {}) };
+    }),
+  );
+  return entries
+    .filter((e): e is TrashEntry => e !== null)
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || a.id.localeCompare(b.id));
 }

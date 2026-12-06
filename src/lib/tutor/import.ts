@@ -3,18 +3,45 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { CategorySchema, riffMeter, validateSong, type Category, type Song } from "@/lib/song/schema";
-import { failedImportDir, importDir, moveImportToFailed } from "@/lib/song/store";
+import {
+  CategorySchema,
+  riffMeter,
+  validateSong,
+  type Category,
+  type Song,
+} from "@/lib/song/schema";
+import {
+  failedImportDir,
+  importDir,
+  moveImportToFailed,
+} from "@/lib/song/store";
 import { classifyFailure, RATE_LIMIT_MESSAGE } from "@/lib/api/errors";
 import { AUTH_MESSAGE, MODEL, runAgent, type AgentEvent } from "./agent";
 import { checkAuth } from "./auth";
-import { createJob, emit, getJob, type ImportInput, type StepName, type StepStatus } from "./jobs";
+import {
+  createJob,
+  emit,
+  getJob,
+  type ImportInput,
+  type StepName,
+  type StepStatus,
+} from "./jobs";
 import { writeLesson } from "./lesson";
 import { importSystemPrompt } from "./prompts";
 import { renderTab } from "@/lib/music/render";
 import { TICKS_PER_16TH } from "@/lib/music/meter";
-import { fetchUltimateGuitar, isUltimateGuitarUrl, type UltimateGuitarTab } from "./ug";
-import { convertScore, isScoreFile, loadScore, ScoreImportError, type ScoreConversion } from "@/lib/import/guitarpro";
+import {
+  fetchUltimateGuitar,
+  isUltimateGuitarUrl,
+  type UltimateGuitarTab,
+} from "./ug";
+import {
+  convertScore,
+  isScoreFile,
+  loadScore,
+  ScoreImportError,
+  type ScoreConversion,
+} from "@/lib/import/guitarpro";
 
 export const GT_SERVER_NAME = "gt";
 export const SAVE_SONG_TOOL = `mcp__${GT_SERVER_NAME}__save_song`;
@@ -51,11 +78,16 @@ class ImportError extends Error {
 
 export const IMPORT_MESSAGES = {
   unreachable: "Couldn't reach the page. Check the link and your connection.",
-  noTab: "Couldn't find a tab on that page. Check that the link opens a tab or chords page.",
-  notPlayable: "Claude couldn't turn this sheet into a playable song. Try a different version of the tab.",
-  claudeUnreachable: "Couldn't reach Claude. Check your connection and try again.",
-  outOfSteps: "Claude ran out of steps before it finished building the song. Retry, or try a cleaner source.",
-  noSong: "Claude finished without saving a song. Retry, or try a different source.",
+  noTab:
+    "Couldn't find a tab on that page. Check that the link opens a tab or chords page.",
+  notPlayable:
+    "Claude couldn't turn this sheet into a playable song. Try a different version of the tab.",
+  claudeUnreachable:
+    "Couldn't reach Claude. Check your connection and try again.",
+  outOfSteps:
+    "Claude ran out of steps before it finished building the song. Retry, or try a cleaner source.",
+  noSong:
+    "Claude finished without saving a song. Retry, or try a different source.",
   server: "Something went wrong on our side. Retry the import.",
 } as const;
 
@@ -75,12 +107,15 @@ function claudeMessage(raw: string): string {
 
 /** A failed Ultimate Guitar fetch, in words for the import screen. */
 function fetchMessage(raw: string): string {
-  return /js-store|no tab text|page data/i.test(raw) ? IMPORT_MESSAGES.noTab : IMPORT_MESSAGES.unreachable;
+  return /js-store|no tab text|page data/i.test(raw)
+    ? IMPORT_MESSAGES.noTab
+    : IMPORT_MESSAGES.unreachable;
 }
 
 /* ------------------------------------------------------------ lyric coverage */
 
-const CHORD_TOKEN = /^[A-G][#b]?(m|maj7|maj|m7|7|sus2|sus4|add9|dim|aug|5|6|9)?(\/[A-G][#b]?)?$/;
+const CHORD_TOKEN =
+  /^[A-G][#b]?(m|maj7|maj|m7|7|sus2|sus4|add9|dim|aug|5|6|9)?(\/[A-G][#b]?)?$/;
 
 /** Counts sung lines in a chords-over-lyrics source: not headers, not tab rows, not chord-only lines. */
 export function countLyricLines(text: string): number {
@@ -92,7 +127,8 @@ export function countLyricLines(text: string): number {
   };
   const isWordy = (l: string) => {
     const t = l.trim();
-    if (!t || /^\[.*\]$/.test(t) || /[|]-|-{4,}/.test(t) || isChordLine(t)) return false;
+    if (!t || /^\[.*\]$/.test(t) || /[|]-|-{4,}/.test(t) || isChordLine(t))
+      return false;
     return t.split(/\s+/).filter((w) => /[a-z]{2,}/i.test(w)).length >= 3;
   };
   const lines = text.split(/\r?\n/);
@@ -103,15 +139,57 @@ export function countLyricLines(text: string): number {
     while (j >= 0 && !lines[j].trim()) j--;
     if (j >= 0 && isChordLine(lines[j])) count++;
   }
-  // a sheet without the chords-over-lyrics layout (lyrics written between tab blocks): count wordy lines
-  return count >= 4 ? count : lines.filter(isWordy).length;
+  if (count >= 4) return count;
+  // A sheet without the chords-over-lyrics layout (lyrics written between tab blocks): count wordy lines,
+  // but skip the header before the first [Section] marker and lines that read like the tabber's notes.
+  const firstSection = lines.findIndex((l) => /^\s*\[[^\]]+\]\s*$/.test(l));
+  return lines.filter(
+    (l, i) => i > firstSection && isWordy(l) && !looksLikeNote(l),
+  ).length;
+}
+
+/** Whether countLyricLines had to fall back to counting wordy lines (a rough count). */
+export function lyricCountIsRough(text: string): boolean {
+  const lines = text.split(/\r?\n/);
+  const chordLine = (l: string) => {
+    const tokens = l.trim().split(/\s+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every((t) => CHORD_TOKEN.test(t));
+  };
+  let pairs = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim() || chordLine(lines[i])) continue;
+    let j = i - 1;
+    while (j >= 0 && !lines[j].trim()) j--;
+    if (j >= 0 && chordLine(lines[j])) pairs++;
+  }
+  return pairs < 4;
+}
+
+/** A line that reads like the tabber's notes rather than a sung lyric. */
+function looksLikeNote(l: string): boolean {
+  const t = l.trim();
+  return (
+    /\b(tuning|capo|tabbed|tab by|transcribed|play|repeat|x\d|\d+x|let ring|palm mute|strum|intro|outro|riff|solo|chorus|verse|bridge|fill|hammer|pull|slide)\b/i.test(
+      t,
+    ) ||
+    /[!?]{2,}\s*$/.test(t) ||
+    /:\s*$/.test(t) ||
+    /^[^a-z]*$/.test(t) // all capitals, numbers or symbols
+  );
 }
 
 /** The song must keep (nearly) every sung line of the source. Claude must never drop lyrics to pass checks. */
-export function lyricCoverageProblems(song: Song, sourceLines: number): string[] {
+export function lyricCoverageProblems(
+  song: Song,
+  sourceLines: number,
+  rough = false,
+): string[] {
   if (sourceLines < 4) return [];
-  const sung = song.sections.flatMap((s) => s.lines).filter((l) => l.lyric.trim().split(/\s+/).length >= 2).length;
-  if (sung >= Math.ceil(sourceLines * 0.8)) return [];
+  const sung = song.sections
+    .flatMap((s) => s.lines)
+    .filter((l) => l.lyric.trim().split(/\s+/).length >= 2).length;
+  // a rough count (no chords-over-lyrics layout) gets more slack
+  if (sung >= Math.ceil(sourceLines * (rough ? 0.7 : 0.8))) return [];
   return [
     `lyrics are missing: the source has ${sourceLines} sung lines but the song has ${sung}. Put every lyric line back exactly as the source has it, one line per sung phrase. Never drop or shorten lyrics to pass a check; change riffs, slot ranges or the arrangement instead.`,
   ];
@@ -128,7 +206,12 @@ export function normalizeRows(data: unknown): unknown {
   const song = data as { riffs?: { rows?: unknown }[] };
   if (!Array.isArray(song.riffs)) return data;
   for (const riff of song.riffs) {
-    if (!riff || !Array.isArray(riff.rows) || !riff.rows.every((r) => typeof r === "string")) continue;
+    if (
+      !riff ||
+      !Array.isArray(riff.rows) ||
+      !riff.rows.every((r) => typeof r === "string")
+    )
+      continue;
     const rows = riff.rows as string[];
     const bodies = rows.map((r) => r.replace(/\|\s*$/, ""));
     const closed = rows.some((r) => /\|\s*$/.test(r));
@@ -148,8 +231,17 @@ export function normalizeNotes(data: unknown): unknown {
   if (!Array.isArray(song.riffs)) return data;
   for (const riff of song.riffs) {
     if (!riff || !Array.isArray(riff.notes)) continue;
-    const ok = riff.notes.every((n) => n && typeof n === "object" && typeof n.slot === "number" && typeof n.string === "number");
-    if (ok) (riff.notes as { slot: number; string: number }[]).sort((a, b) => a.slot - b.slot || a.string - b.string);
+    const ok = riff.notes.every(
+      (n) =>
+        n &&
+        typeof n === "object" &&
+        typeof n.slot === "number" &&
+        typeof n.string === "number",
+    );
+    if (ok)
+      (riff.notes as { slot: number; string: number }[]).sort(
+        (a, b) => a.slot - b.slot || a.string - b.string,
+      );
   }
   return data;
 }
@@ -163,7 +255,10 @@ export interface SaveSongState {
   song?: Song;
 }
 
-type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
 
 /**
  * The save_song tool's handler, separate from the MCP wrapper so it can be tested.
@@ -175,13 +270,31 @@ export function createSaveSongHandler(
   /** Extra import checks that need the source (e.g. lyric coverage). Return problems, or []. */
   extraCheck?: (song: Song) => string[],
 ) {
-  const state: SaveSongState = { attempts: 0, failures: 0, errorsReported: 0, lastErrors: [] };
+  const state: SaveSongState = {
+    attempts: 0,
+    failures: 0,
+    errorsReported: 0,
+    lastErrors: [],
+  };
 
   async function handler(args: { song?: unknown }): Promise<ToolResult> {
-    if (state.song) return { content: [{ type: "text", text: "Already saved. Reply with one short sentence." }] };
+    if (state.song)
+      return {
+        content: [
+          {
+            type: "text",
+            text: "Already saved. Reply with one short sentence.",
+          },
+        ],
+      };
     if (state.failures >= maxAttempts) {
       return {
-        content: [{ type: "text", text: `No attempts left (${maxAttempts} used). Stop and reply with one short sentence.` }],
+        content: [
+          {
+            type: "text",
+            text: `No attempts left (${maxAttempts} used). Stop and reply with one short sentence.`,
+          },
+        ],
         isError: true,
       };
     }
@@ -196,7 +309,19 @@ export function createSaveSongHandler(
         const msg = `song must be a JSON object, not a string. The string you sent isn't valid JSON (${(e as Error).message}). Pass the song object itself as the "song" argument.`;
         state.lastErrors = [msg];
         const left = maxAttempts - state.failures;
-        return { content: [{ type: "text", text: msg + (left > 0 ? `\n\nCall save_song again (${left} attempt${left === 1 ? "" : "s"} left).` : "\n\nNo attempts left.") }], isError: true };
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                msg +
+                (left > 0
+                  ? `\n\nCall save_song again (${left} attempt${left === 1 ? "" : "s"} left).`
+                  : "\n\nNo attempts left."),
+            },
+          ],
+          isError: true,
+        };
       }
     }
     // v3 riffs carry notes on ticks; a v2 song (16th-note slots) or a riff sent as tab rows (v1) is migrated
@@ -212,8 +337,14 @@ export function createSaveSongHandler(
       state.errorsReported += r.errors.length;
       state.lastErrors = r.errors;
       const left = maxAttempts - state.failures;
-      const tail = left > 0 ? `\n\nFix exactly these problems and call save_song again (${left} attempt${left === 1 ? "" : "s"} left).` : "\n\nNo attempts left.";
-      return { content: [{ type: "text", text: r.errors.join("\n") + tail }], isError: true };
+      const tail =
+        left > 0
+          ? `\n\nFix exactly these problems and call save_song again (${left} attempt${left === 1 ? "" : "s"} left).`
+          : "\n\nNo attempts left.";
+      return {
+        content: [{ type: "text", text: r.errors.join("\n") + tail }],
+        isError: true,
+      };
     }
     state.song = (await onValid(r.song)) ?? r.song;
     return { content: [{ type: "text", text: "saved" }] };
@@ -222,7 +353,9 @@ export function createSaveSongHandler(
   return { handler, state };
 }
 
-function createGtServer(handler: (args: { song?: unknown }) => Promise<ToolResult>) {
+function createGtServer(
+  handler: (args: { song?: unknown }) => Promise<ToolResult>,
+) {
   return createSdkMcpServer({
     name: GT_SERVER_NAME,
     version: "1.0.0",
@@ -256,7 +389,9 @@ export function buildImportPrompt(
   ctx: { now: string; tab?: UltimateGuitarTab; filePath?: string },
 ): string {
   const lines: string[] = [];
-  const instrument = input.instrument ? `Instrument: ${input.instrument}.` : "Instrument: decide from the source (normally \"acoustic\").";
+  const instrument = input.instrument
+    ? `Instrument: ${input.instrument}.`
+    : 'Instrument: decide from the source (normally "acoustic").';
   if (input.kind === "url" && ctx.tab) {
     const t = ctx.tab;
     lines.push(
@@ -307,7 +442,9 @@ export function draftWarnings(song: Song): string[] {
     difficulty: `Claude estimated the difficulty (${m.difficulty} of 5)`,
     categories: `Claude picked the categories (${m.categories.join(", ")})`,
     key: `The key wasn't in the source; Claude worked out ${m.key}`,
-    capo: m.capo ? `The capo wasn't in the source; Claude assumed fret ${m.capo}` : `The capo wasn't in the source; Claude assumed no capo`,
+    capo: m.capo
+      ? `The capo wasn't in the source; Claude assumed fret ${m.capo}`
+      : `The capo wasn't in the source; Claude assumed no capo`,
     tuning: `The tuning wasn't in the source; Claude assumed ${m.tuning.join(" ")}`,
     riffs: `Some riffs were written from the chord shapes, not taken from the source`,
     dynamics: `Claude guessed the dynamics from the song's structure`,
@@ -315,7 +452,9 @@ export function draftWarnings(song: Song): string[] {
     feel: `Claude chose the rhythmic feel (straight, swung or triplets) from what it knows of the song`,
     instrument: `Claude guessed the instrument (${m.instrument})`,
   };
-  return [...new Set(m.estimated ?? [])].map((f) => known[f] ?? `Claude estimated ${f}`);
+  return [...new Set(m.estimated ?? [])].map(
+    (f) => known[f] ?? `Claude estimated ${f}`,
+  );
 }
 
 /* ------------------------------------------------- Guitar Pro / MusicXML */
@@ -325,7 +464,12 @@ export const CATEGORY_SYSTEM_PROMPT = `You classify guitar songs for the Guitar 
 const CATEGORY_OUTPUT_SCHEMA = {
   type: "object",
   properties: {
-    categories: { type: "array", items: { type: "string", enum: CategorySchema.options }, minItems: 1, maxItems: 3 },
+    categories: {
+      type: "array",
+      items: { type: "string", enum: CategorySchema.options },
+      minItems: 1,
+      maxItems: 3,
+    },
     difficulty: { type: "integer", minimum: 1, maximum: 5 },
   },
   required: ["categories", "difficulty"],
@@ -346,8 +490,15 @@ export function scoreSummary(conv: ScoreConversion): string {
   const bends = notes.filter((n) => n.bend).length;
   const offGrid = notes.filter((n) => n.slot % TICKS_PER_16TH !== 0).length;
   // share of 16th-note positions that start a note (ticks / 6 positions per riff)
-  const filled = song.riffs.map((r) => (r.length > 0 ? new Set(r.notes.map((n) => Math.floor(n.slot / TICKS_PER_16TH))).size / (r.length / TICKS_PER_16TH) : 0));
-  const density = filled.length ? filled.reduce((a, b) => a + b, 0) / filled.length : 0;
+  const filled = song.riffs.map((r) =>
+    r.length > 0
+      ? new Set(r.notes.map((n) => Math.floor(n.slot / TICKS_PER_16TH))).size /
+        (r.length / TICKS_PER_16TH)
+      : 0,
+  );
+  const density = filled.length
+    ? filled.reduce((a, b) => a + b, 0) / filled.length
+    : 0;
   const lines = [
     `Title: ${song.meta.title}`,
     `Tempo: ${info.tempo} bpm (quarter notes)${info.tempoChanges ? " (changes during the song)" : ""} · time signature ${info.timeSignature} · ${info.bars} bars`,
@@ -359,7 +510,10 @@ export function scoreSummary(conv: ScoreConversion): string {
     `Riffs: ${song.riffs.length} distinct, ${song.arrangement.length} passes`,
     ``,
     `First riff (tab, high e first, "|" between bars):`,
-    ...renderTab({ ...song.riffs[0], timeSignature: riffMeter(song, song.riffs[0]) }).rows.map((r) => r.slice(0, 66)),
+    ...renderTab({
+      ...song.riffs[0],
+      timeSignature: riffMeter(song, song.riffs[0]),
+    }).rows.map((r) => r.slice(0, 66)),
   ];
   return lines.join("\n");
 }
@@ -378,7 +532,10 @@ export async function pickCategories(
     tools: [],
     allowedTools: [],
     maxTurns: 1,
-    outputFormat: { type: "json_schema", schema: CATEGORY_OUTPUT_SCHEMA as unknown as Record<string, unknown> },
+    outputFormat: {
+      type: "json_schema",
+      schema: CATEGORY_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
+    },
     persistSession: false,
     abortSignal: signal,
   })) {
@@ -395,7 +552,12 @@ export async function pickCategories(
     }
   }
   const r = CategoryPickSchema.safeParse(data);
-  return r.success ? { categories: [...new Set(r.data.categories)], difficulty: r.data.difficulty } : null;
+  return r.success
+    ? {
+        categories: [...new Set(r.data.categories)],
+        difficulty: r.data.difficulty,
+      }
+    : null;
 }
 
 const GUITAR_PRO_EXT = /\.(gp|gp3|gp4|gp5|gpx|gp7)$/i;
@@ -415,14 +577,25 @@ function songSummary(song: Song): string {
 }
 
 function safeFileName(name: string): string {
-  const base = path.basename(name).replace(/[^\w.\- ]+/g, "_").trim().slice(-100) || "upload";
-  return ["url.txt", "tab.txt", "input.json"].includes(base.toLowerCase()) ? `upload-${base}` : base;
+  const base =
+    path
+      .basename(name)
+      .replace(/[^\w.\- ]+/g, "_")
+      .trim()
+      .slice(-100) || "upload";
+  return ["url.txt", "tab.txt", "input.json"].includes(base.toLowerCase())
+    ? `upload-${base}`
+    : base;
 }
 
 function cannotImportMessage(text: string): string | null {
   const i = text.indexOf(CANNOT_IMPORT);
   if (i < 0) return null;
-  const msg = text.slice(i + CANNOT_IMPORT.length).trim().split(/\n\s*\n/)[0].trim();
+  const msg = text
+    .slice(i + CANNOT_IMPORT.length)
+    .trim()
+    .split(/\n\s*\n/)[0]
+    .trim();
   return msg || "Claude couldn't read this source.";
 }
 
@@ -432,14 +605,24 @@ function humanAgentError(message: string): string {
 }
 
 /** Saves the job's input under importDir(id) and returns the stored file path (relative to the data root's imports dir). */
-async function saveSource(id: string, input: ImportInput): Promise<{ file: string; abs: string }> {
+async function saveSource(
+  id: string,
+  input: ImportInput,
+): Promise<{ file: string; abs: string }> {
   const dir = importDir(id);
   await fs.mkdir(path.join(dir, "source"), { recursive: true });
   const meta =
     input.kind === "url"
       ? { kind: "url", url: input.url, instrument: input.instrument }
-      : { kind: "file", fileName: input.fileName, instrument: input.instrument };
-  await fs.writeFile(path.join(dir, "input.json"), JSON.stringify(meta, null, 2) + "\n");
+      : {
+          kind: "file",
+          fileName: input.fileName,
+          instrument: input.instrument,
+        };
+  await fs.writeFile(
+    path.join(dir, "input.json"),
+    JSON.stringify(meta, null, 2) + "\n",
+  );
   const name = input.kind === "url" ? "url.txt" : safeFileName(input.fileName);
   const abs = path.join(dir, "source", name);
   await fs.writeFile(abs, input.kind === "url" ? input.url + "\n" : input.data);
@@ -454,18 +637,45 @@ export async function runImport(id: string): Promise<void> {
   const signal = job.abort.signal;
 
   let current: { name: StepName; label: string; start: number } | null = null;
-  const step = (name: StepName, status: StepStatus, extra: { label?: string; detail?: string } = {}) => {
+  const step = (
+    name: StepName,
+    status: StepStatus,
+    extra: { label?: string; detail?: string } = {},
+  ) => {
     const now = Date.now();
-    if (status === "running" && current?.name !== name) current = { name, label: extra.label ?? LABELS[name], start: now };
-    const label = extra.label ?? (status === "running" ? (current?.name === name ? current.label : LABELS[name]) : DONE_LABELS[name]);
-    const ms = status !== "running" && current?.name === name ? now - current.start : undefined;
-    emit(id, { type: "step", step: name, status, label, ...(extra.detail ? { detail: extra.detail } : {}), ...(ms !== undefined ? { ms } : {}) });
+    if (status === "running" && current?.name !== name)
+      current = { name, label: extra.label ?? LABELS[name], start: now };
+    const label =
+      extra.label ??
+      (status === "running"
+        ? current?.name === name
+          ? current.label
+          : LABELS[name]
+        : DONE_LABELS[name]);
+    const ms =
+      status !== "running" && current?.name === name
+        ? now - current.start
+        : undefined;
+    emit(id, {
+      type: "step",
+      step: name,
+      status,
+      label,
+      ...(extra.detail ? { detail: extra.detail } : {}),
+      ...(ms !== undefined ? { ms } : {}),
+    });
     if (status !== "running" && current?.name === name) current = null;
   };
 
   /** Step 4 (lesson) and the draft, shared by every import path. */
-  const finishWithLesson = async (song: Song, warnings: string[], track?: string) => {
-    step("lesson", "running", { detail: "Claude is writing a lesson from the checked song" });
+  const finishWithLesson = async (
+    song: Song,
+    warnings: string[],
+    track?: string,
+  ) => {
+    step("lesson", "running", {
+      detail: "Claude is writing a lesson from the checked song",
+    });
     let lesson = "";
     try {
       lesson = await writeLesson(song, signal);
@@ -473,12 +683,23 @@ export async function runImport(id: string): Promise<void> {
       step("lesson", "ok");
     } catch (e) {
       if (signal.aborted) return;
-      warnings.push("The lesson couldn't be written. You can regenerate it from the song's Lesson tab.");
+      warnings.push(
+        "The lesson couldn't be written. You can regenerate it from the song's Lesson tab.",
+      );
       console.error(`[import ${id}] lesson failed:`, e);
-      step("lesson", "warn", { label: "Skipped the lesson", detail: "Claude couldn't write the lesson this time" });
+      step("lesson", "warn", {
+        label: "Skipped the lesson",
+        detail: "Claude couldn't write the lesson this time",
+      });
     }
 
-    emit(id, { type: "draft", song, lesson, warnings, ...(track ? { track } : {}) });
+    emit(id, {
+      type: "draft",
+      song,
+      lesson,
+      warnings,
+      ...(track ? { track } : {}),
+    });
     emit(id, { type: "done" });
   };
 
@@ -486,19 +707,34 @@ export async function runImport(id: string): Promise<void> {
     const auth = await checkAuth();
     if (!auth.ok) {
       await saveSource(id, input).catch(() => {});
-      throw new ImportError(claudeMessage(auth.message), true, undefined, auth.message);
+      throw new ImportError(
+        claudeMessage(auth.message),
+        true,
+        undefined,
+        auth.message,
+      );
     }
     if (signal.aborted) return;
 
     // 1. save
-    step("save", "running", { label: input.kind === "url" ? "Saving the link" : "Saving the file" });
+    step("save", "running", {
+      label: input.kind === "url" ? "Saving the link" : "Saving the file",
+    });
     const saved = await saveSource(id, input);
-    step("save", "ok", { label: input.kind === "url" ? "Saved the link" : "Saved the file", detail: saved.file });
+    step("save", "ok", {
+      label: input.kind === "url" ? "Saved the link" : "Saved the file",
+      detail: saved.file,
+    });
 
     // 2–3. Guitar Pro / MusicXML: the server converts the notes; Claude only picks categories and difficulty.
     if (input.kind === "file" && isScoreFile(input.fileName)) {
-      const kind = GUITAR_PRO_EXT.test(input.fileName) ? "Guitar Pro" : "MusicXML";
-      step("read", "running", { label: `Reading the ${kind} file`, detail: `Parsing ${path.basename(saved.abs)}` });
+      const kind = GUITAR_PRO_EXT.test(input.fileName)
+        ? "Guitar Pro"
+        : "MusicXML";
+      step("read", "running", {
+        label: `Reading the ${kind} file`,
+        detail: `Parsing ${path.basename(saved.abs)}`,
+      });
       let conv: ScoreConversion;
       try {
         conv = convertScore(loadScore(new Uint8Array(input.data)), {
@@ -509,7 +745,10 @@ export async function runImport(id: string): Promise<void> {
         });
       } catch (e) {
         const raw = (e as Error)?.message ?? String(e);
-        const message = e instanceof ScoreImportError ? raw : `Couldn't convert this ${kind} file. Try exporting it again.`;
+        const message =
+          e instanceof ScoreImportError
+            ? raw
+            : `Couldn't convert this ${kind} file. Try exporting it again.`;
         throw new ImportError(message, false, undefined, raw);
       }
       const { info } = conv;
@@ -519,12 +758,22 @@ export async function runImport(id: string): Promise<void> {
       });
       if (signal.aborted) return;
 
-      step("build", "running", { detail: "Notes placed on the 16th-note grid · Claude is picking categories and difficulty" });
+      step("build", "running", {
+        detail:
+          "Notes placed on the 16th-note grid · Claude is picking categories and difficulty",
+      });
       const picked = await pickCategories(conv, signal);
       if (signal.aborted) return;
-      const song: Song = picked ? { ...conv.song, meta: { ...conv.song.meta, ...picked } } : conv.song;
-      await fs.writeFile(path.join(importDir(id), "song.json"), JSON.stringify(song, null, 2) + "\n");
-      step("build", "ok", { detail: `Converted without guessing the rhythm · ${songSummary(song)}` });
+      const song: Song = picked
+        ? { ...conv.song, meta: { ...conv.song.meta, ...picked } }
+        : conv.song;
+      await fs.writeFile(
+        path.join(importDir(id), "song.json"),
+        JSON.stringify(song, null, 2) + "\n",
+      );
+      step("build", "ok", {
+        detail: `Converted without guessing the rhythm · ${songSummary(song)}`,
+      });
 
       const warnings = [
         ...conv.warnings,
@@ -532,7 +781,11 @@ export async function runImport(id: string): Promise<void> {
           ? `Claude picked the categories (${song.meta.categories.join(", ")}) and the difficulty (${song.meta.difficulty} of 5)`
           : "Claude couldn't pick the categories and difficulty this time; check them before saving",
       ];
-      await finishWithLesson(song, warnings, conv.track.total > 1 ? conv.track.name : undefined);
+      await finishWithLesson(
+        song,
+        warnings,
+        conv.track.total > 1 ? conv.track.name : undefined,
+      );
       return;
     }
 
@@ -543,29 +796,51 @@ export async function runImport(id: string): Promise<void> {
     let prompt: string;
     let readDoneByServer = false;
     let sourceLyricLines = 0;
+    let sourceLyricRough = false;
     if (input.kind === "url" && isUltimateGuitarUrl(input.url)) {
-      step("read", "running", { label: "Reading the tab", detail: "Fetching the page from ultimate-guitar.com" });
+      step("read", "running", {
+        label: "Reading the tab",
+        detail: "Fetching the page from ultimate-guitar.com",
+      });
       let tab: UltimateGuitarTab;
       try {
         tab = await fetchUltimateGuitar(input.url, signal);
       } catch (e) {
         if (signal.aborted) return;
         const raw = (e as Error).message;
-        throw new ImportError(fetchMessage(raw), true, undefined, `Ultimate Guitar fetch failed: ${raw}`);
+        throw new ImportError(
+          fetchMessage(raw),
+          true,
+          undefined,
+          `Ultimate Guitar fetch failed: ${raw}`,
+        );
       }
-      await fs.writeFile(path.join(importDir(id), "source", "tab.txt"), tab.tabText + "\n");
+      await fs.writeFile(
+        path.join(importDir(id), "source", "tab.txt"),
+        tab.tabText + "\n",
+      );
       const kb = (Buffer.byteLength(tab.tabText) / 1024).toFixed(1);
-      step("read", "ok", { label: "Read the tab", detail: `Found tab data in the page (js-store), ${kb} KB of tab text · ${tab.title} · ${tab.artist}` });
+      step("read", "ok", {
+        label: "Read the tab",
+        detail: `Found tab data in the page (js-store), ${kb} KB of tab text · ${tab.title} · ${tab.artist}`,
+      });
       readDoneByServer = true;
       sourceLyricLines = countLyricLines(tab.tabText);
+      sourceLyricRough = lyricCountIsRough(tab.tabText);
       prompt = buildImportPrompt(input, { now, tab });
     } else if (input.kind === "url") {
-      step("read", "running", { label: "Reading the page", detail: `Claude is opening ${new URL(input.url).hostname} with WebFetch` });
+      step("read", "running", {
+        label: "Reading the page",
+        detail: `Claude is opening ${new URL(input.url).hostname} with WebFetch`,
+      });
       tools = ["WebFetch"];
       allowedTools = ["WebFetch", SAVE_SONG_TOOL];
       prompt = buildImportPrompt(input, { now });
     } else {
-      step("read", "running", { label: "Reading the file", detail: `Claude is opening ${path.basename(saved.abs)}` });
+      step("read", "running", {
+        label: "Reading the file",
+        detail: `Claude is opening ${path.basename(saved.abs)}`,
+      });
       tools = ["Read"];
       // Only files inside this import's folder ("//" = absolute path in permission rules).
       allowedTools = [`Read(/${importDir(id)}/**)`, SAVE_SONG_TOOL];
@@ -574,70 +849,117 @@ export async function runImport(id: string): Promise<void> {
     if (signal.aborted) return;
 
     // 3. build
-    const { handler, state } = createSaveSongHandler(async (song) => {
-      const final: Song = {
-        ...song,
-        meta: { ...song.meta, source: sourceLabel(input), ...(input.instrument ? { instrument: input.instrument } : {}) },
-      };
-      await fs.writeFile(path.join(importDir(id), "song.json"), JSON.stringify(final, null, 2) + "\n");
-      return final;
-    }, MAX_SAVE_ATTEMPTS, (song) => lyricCoverageProblems(song, sourceLyricLines));
+    const { handler, state } = createSaveSongHandler(
+      async (song) => {
+        const final: Song = {
+          ...song,
+          meta: {
+            ...song.meta,
+            source: sourceLabel(input),
+            ...(input.instrument ? { instrument: input.instrument } : {}),
+          },
+        };
+        await fs.writeFile(
+          path.join(importDir(id), "song.json"),
+          JSON.stringify(final, null, 2) + "\n",
+        );
+        return final;
+      },
+      MAX_SAVE_ATTEMPTS,
+      (song) => lyricCoverageProblems(song, sourceLyricLines, sourceLyricRough),
+    );
 
     const readRunning = () => !readDoneByServer;
     const finishRead = (detail?: string) => {
       if (!readDoneByServer) {
         readDoneByServer = true;
-        step("read", "ok", { label: input.kind === "url" ? "Read the page" : "Read the file", detail });
+        step("read", "ok", {
+          label: input.kind === "url" ? "Read the page" : "Read the file",
+          detail,
+        });
       }
     };
-    if (readDoneByServer) step("build", "running", { detail: "Claude is turning the tab into song data" });
+    if (readDoneByServer)
+      step("build", "running", {
+        detail: "Claude is turning the tab into song data",
+      });
+
+    // Heartbeat: Claude writes the whole song before its first save_song call, which can take minutes on a
+    // long tab and sends nothing meanwhile. Show elapsed time and a rough expectation so it never looks stuck.
+    const buildStarted = Date.now();
+    let lastDetail = "Claude is turning the tab into song data";
+    const sourceKb = await fs
+      .stat(path.join(importDir(id), "source", "tab.txt"))
+      .then((st) => st.size / 1024)
+      .catch(() => 0);
+    const expectMin = sourceKb > 12 ? 10 : sourceKb > 6 ? 6 : 4;
+    const heartbeat = setInterval(() => {
+      const sec = Math.round((Date.now() - buildStarted) / 1000);
+      const clock = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+      step("build", "running", {
+        detail: `${lastDetail} · ${clock} so far${sec > 45 ? ` · ${sourceKb > 6 ? "long tabs" : "tabs"} can take up to ${expectMin} minutes` : ""}`,
+      });
+    }, 15000);
 
     const toolNames = new Map<string, string>();
     let text = "";
     let final: Extract<AgentEvent, { type: "done" | "error" }> | undefined;
     let readDetail: string | undefined;
 
-    for await (const ev of runAgent({
-      prompt,
-      systemPrompt: importSystemPrompt(),
-      model: MODEL,
-      tools,
-      allowedTools,
-      mcpServers: { [GT_SERVER_NAME]: createGtServer(handler) },
-      cwd: importDir(id),
-      maxTurns: IMPORT_MAX_TURNS,
-      abortSignal: signal,
-    })) {
-      if (ev.type === "text") {
-        text += ev.text + "\n";
-      } else if (ev.type === "tool_use") {
-        toolNames.set(ev.id, ev.name);
-        const inp = (ev.input ?? {}) as Record<string, unknown>;
-        if (ev.name === "WebFetch" && readRunning()) {
-          readDetail = `Fetched ${String(inp.url ?? "the page")}`;
-          step("read", "running", { detail: `Fetching ${String(inp.url ?? "the page")}` });
-        } else if (ev.name === "Read" && readRunning()) {
-          readDetail = `Opened ${path.basename(String(inp.file_path ?? "the file"))}`;
-          step("read", "running", { detail: readDetail.replace("Opened", "Opening") });
-        } else if (ev.name === SAVE_SONG_TOOL) {
-          finishRead(readDetail);
-          const n = state.failures + 1;
-          const detail =
-            n === 1
-              ? "attempt 1 · checking against the schema"
-              : `attempt ${n} · fixing ${plural(state.lastErrors.length, "schema error")}`;
-          step("build", "running", { detail });
+    try {
+      for await (const ev of runAgent({
+        prompt,
+        systemPrompt: importSystemPrompt(),
+        model: MODEL,
+        tools,
+        allowedTools,
+        mcpServers: { [GT_SERVER_NAME]: createGtServer(handler) },
+        cwd: importDir(id),
+        maxTurns: IMPORT_MAX_TURNS,
+        abortSignal: signal,
+      })) {
+        if (ev.type === "text") {
+          text += ev.text + "\n";
+        } else if (ev.type === "tool_use") {
+          toolNames.set(ev.id, ev.name);
+          const inp = (ev.input ?? {}) as Record<string, unknown>;
+          if (ev.name === "WebFetch" && readRunning()) {
+            readDetail = `Fetched ${String(inp.url ?? "the page")}`;
+            step("read", "running", {
+              detail: `Fetching ${String(inp.url ?? "the page")}`,
+            });
+          } else if (ev.name === "Read" && readRunning()) {
+            readDetail = `Opened ${path.basename(String(inp.file_path ?? "the file"))}`;
+            step("read", "running", {
+              detail: readDetail.replace("Opened", "Opening"),
+            });
+          } else if (ev.name === SAVE_SONG_TOOL) {
+            finishRead(readDetail);
+            const n = state.failures + 1;
+            const detail =
+              n === 1
+                ? "attempt 1 · checking against the schema"
+                : `attempt ${n} · fixing ${plural(state.lastErrors.length, "schema error")}`;
+            lastDetail = detail;
+            step("build", "running", { detail });
+          }
+        } else if (ev.type === "tool_result") {
+          if (
+            toolNames.get(ev.toolUseId) === SAVE_SONG_TOOL &&
+            ev.isError &&
+            !state.song
+          ) {
+            step("build", "running", {
+              detail: `attempt ${state.failures} · ${plural(state.lastErrors.length, "schema error")} to fix`,
+            });
+            if (state.failures >= MAX_SAVE_ATTEMPTS) break;
+          }
+        } else {
+          final = ev;
         }
-      } else if (ev.type === "tool_result") {
-        if (toolNames.get(ev.toolUseId) === SAVE_SONG_TOOL && ev.isError && !state.song) {
-          step("build", "running", {
-            detail: `attempt ${state.failures} · ${plural(state.lastErrors.length, "schema error")} to fix`,
-          });
-          if (state.failures >= MAX_SAVE_ATTEMPTS) break;
-        }
-      } else {
-        final = ev;
       }
+    } finally {
+      clearInterval(heartbeat);
     }
     if (signal.aborted) return;
 
@@ -653,15 +975,28 @@ export async function runImport(id: string): Promise<void> {
       }
       const cannot = cannotImportMessage(text);
       if (cannot) throw new ImportError(cannot, true, cannot);
-      if (final?.type === "error") throw new ImportError(humanAgentError(final.message), true, undefined, final.message);
-      throw new ImportError(IMPORT_MESSAGES.noSong, true, undefined, text.trim().slice(0, 2000) || undefined);
+      if (final?.type === "error")
+        throw new ImportError(
+          humanAgentError(final.message),
+          true,
+          undefined,
+          final.message,
+        );
+      throw new ImportError(
+        IMPORT_MESSAGES.noSong,
+        true,
+        undefined,
+        text.trim().slice(0, 2000) || undefined,
+      );
     }
     finishRead(readDetail);
     const song = state.song;
     const fixed = state.errorsReported;
     step("build", "ok", {
       detail:
-        `${plural(state.attempts, "attempt")}` + (fixed ? ` · fixed ${plural(fixed, "schema error")}` : "") + ` · ${songSummary(song)}`,
+        `${plural(state.attempts, "attempt")}` +
+        (fixed ? ` · fixed ${plural(fixed, "schema error")}` : "") +
+        ` · ${songSummary(song)}`,
     });
 
     // 4. lesson
@@ -669,12 +1004,31 @@ export async function runImport(id: string): Promise<void> {
   } catch (e) {
     if (signal.aborted) return;
     const rawMessage = (e as Error)?.message ?? String(e);
-    const err = e instanceof ImportError ? e : new ImportError(claudeMessage(rawMessage), true, undefined, rawMessage);
-    console.error(`[import ${id}] failed: ${err.message}`, err.raw ? `\n  cause: ${err.raw}` : "", e instanceof ImportError ? "" : e);
+    const err =
+      e instanceof ImportError
+        ? e
+        : new ImportError(
+            claudeMessage(rawMessage),
+            true,
+            undefined,
+            rawMessage,
+          );
+    console.error(
+      `[import ${id}] failed: ${err.message}`,
+      err.raw ? `\n  cause: ${err.raw}` : "",
+      e instanceof ImportError ? "" : e,
+    );
     const running = current as { name: StepName; label: string } | null;
-    if (running) step(running.name, "error", { label: running.label, detail: err.detail ?? err.message });
+    if (running)
+      step(running.name, "error", {
+        label: running.label,
+        detail: err.detail ?? err.message,
+      });
     try {
-      await moveImportToFailed(id, err.raw ? `${err.message}\n\n${err.raw}\n` : err.message);
+      await moveImportToFailed(
+        id,
+        err.raw ? `${err.message}\n\n${err.raw}\n` : err.message,
+      );
     } catch {
       // the error event still goes out
     }
@@ -694,16 +1048,26 @@ export function startImport(input: ImportInput): string {
 async function inputFromFailedDir(id: string): Promise<ImportInput | null> {
   const dir = failedImportDir(id);
   try {
-    const meta = JSON.parse(await fs.readFile(path.join(dir, "input.json"), "utf8")) as {
+    const meta = JSON.parse(
+      await fs.readFile(path.join(dir, "input.json"), "utf8"),
+    ) as {
       kind: string;
       url?: string;
       fileName?: string;
       instrument?: ImportInput["instrument"];
     };
-    if (meta.kind === "url" && meta.url) return { kind: "url", url: meta.url, instrument: meta.instrument };
+    if (meta.kind === "url" && meta.url)
+      return { kind: "url", url: meta.url, instrument: meta.instrument };
     if (meta.kind === "file" && meta.fileName) {
-      const data = await fs.readFile(path.join(dir, "source", safeFileName(meta.fileName)));
-      return { kind: "file", fileName: meta.fileName, data, instrument: meta.instrument };
+      const data = await fs.readFile(
+        path.join(dir, "source", safeFileName(meta.fileName)),
+      );
+      return {
+        kind: "file",
+        fileName: meta.fileName,
+        data,
+        instrument: meta.instrument,
+      };
     }
   } catch {
     // fall through
@@ -716,6 +1080,8 @@ export async function retryImport(id: string): Promise<string | null> {
   const input = getJob(id)?.input ?? (await inputFromFailedDir(id));
   if (!input) return null;
   const newId = startImport(input);
-  await fs.rm(failedImportDir(id), { recursive: true, force: true }).catch(() => {});
+  await fs
+    .rm(failedImportDir(id), { recursive: true, force: true })
+    .catch(() => {});
   return newId;
 }

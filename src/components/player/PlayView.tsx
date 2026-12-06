@@ -86,7 +86,7 @@ export function PlayView({ className }: { className?: string }) {
 
   return (
     <div className={cn("relative", className)}>
-      <div ref={stageRef} className="bg-background sticky top-[calc(env(safe-area-inset-top,0px)+var(--gt-band-h,0px))] z-10 border-b pt-3 pb-2.5">
+      <div ref={stageRef} className="bg-background sticky top-[calc(env(safe-area-inset-top,0px)+var(--gt-band-h,0px))] z-10 border-b pt-3 pb-2.5 shadow-[0_0_0_100vmax_var(--background)] [clip-path:inset(0_-100vmax)]">
         <div className="bg-card relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 rounded-[calc(var(--radius)+2px)] border px-3.5 py-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Select value={p.part} onValueChange={p.setPart}>

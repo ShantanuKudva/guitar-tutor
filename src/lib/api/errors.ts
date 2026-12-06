@@ -7,6 +7,7 @@ import { AUTH_MESSAGE, isAuthError } from "@/lib/tutor/agent";
 export type ApiErrorCode =
   | "invalid_input"
   | "not_found"
+  | "conflict"
   | "song_unreadable"
   | "too_large"
   | "auth_required"
@@ -20,6 +21,8 @@ export const SERVER_ERROR_MESSAGE = "Something went wrong on our side. Try again
 export const RATE_LIMIT_MESSAGE = "Claude is busy right now. Wait a minute and try again.";
 export const TUTOR_UNAVAILABLE_MESSAGE = "The tutor isn't available right now. Try again in a moment.";
 export const SONG_NOT_FOUND_MESSAGE = "We couldn't find that song.";
+export const TRASH_NOT_FOUND_MESSAGE = "We couldn't find that song in the trash. It may already be back in your library.";
+export const SONG_EXISTS_MESSAGE = "A song with the same name is already in your library, so this one can't come back.";
 export const SONG_UNREADABLE_MESSAGE = "This song couldn't be opened. Import it again from the same link to fix it.";
 
 export function apiError(status: number, code: ApiErrorCode, error: string): Response {

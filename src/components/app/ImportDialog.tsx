@@ -16,23 +16,28 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { fetchJson, HttpError, MESSAGES } from "@/lib/http";
+import { HttpError, MESSAGES } from "@/lib/http";
 import { cn } from "@/lib/utils";
 import { ErrorAlert, splitHeadline } from "./ErrorAlert";
-import { ImportProgress } from "./ImportProgress";
-import { ImportReview } from "./ImportReview";
-import { type ImportDraft, type ImportFailure } from "./import-types";
+import {
+  discardQuietly,
+  ImportRun,
+  startImport,
+  type ImportRunView,
+} from "./ImportRun";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const FILE_EXT = /\.(pdf|jpe?g|png|heic|heif|gp|gp3|gp4|gp5|gpx|gp7|xml|musicxml|mxl)$/i;
+const FILE_EXT =
+  /\.(pdf|jpe?g|png|heic|heif|gp|gp3|gp4|gp5|gpx|gp7|xml|musicxml|mxl)$/i;
 const ACCEPT =
   ".pdf,.jpg,.jpeg,.png,.heic,.heif,.gp,.gp3,.gp4,.gp5,.gpx,.gp7,.xml,.musicxml,.mxl,application/pdf,image/jpeg,image/png,image/heic,image/heif";
 
-type View = "form" | "progress" | "review" | "failed";
+type View = "form" | ImportRunView;
 
 /** Returns an error message, or null when the file can be imported. */
 export function checkFile(file: File): string | null {
-  if (!FILE_EXT.test(file.name)) return "Use a PDF, photo (JPG, PNG, HEIC), Guitar Pro or MusicXML file.";
+  if (!FILE_EXT.test(file.name))
+    return "Use a PDF, photo (JPG, PNG, HEIC), Guitar Pro or MusicXML file.";
   if (file.size > MAX_FILE_BYTES) return MESSAGES.tooLarge;
   return null;
 }
@@ -44,38 +49,6 @@ function isHttpUrl(s: string): boolean {
   } catch {
     return false;
   }
-}
-
-async function startImport(input: {
-  url?: string;
-  file?: File;
-  instrument: string;
-}): Promise<string> {
-  const form = new FormData();
-  if (input.file) form.append("file", input.file);
-  else if (input.url) form.append("url", input.url);
-  form.append("instrument", input.instrument);
-  const { id } = await fetchJson<{ id?: string }>("/api/import", {
-    method: "POST",
-    body: form,
-  });
-  if (!id) throw new HttpError(500, "server_error", MESSAGES.server);
-  return id;
-}
-
-async function retryImport(jobId: string): Promise<string> {
-  const { id } = await fetchJson<{ id?: string }>(
-    `/api/import/${encodeURIComponent(jobId)}/retry`,
-    { method: "POST" },
-  );
-  if (!id) throw new HttpError(500, "server_error", MESSAGES.server);
-  return id;
-}
-
-function discardQuietly(jobId: string) {
-  fetch(`/api/import/${encodeURIComponent(jobId)}`, { method: "DELETE" }).catch(
-    () => {},
-  );
 }
 
 const fmtSize = (bytes: number) =>
@@ -101,22 +74,12 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
   const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<ImportDraft | null>(null);
-  const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [source, setSource] = useState("");
 
   const start = useMutation({
     mutationFn: startImport,
     onSuccess: (id) => {
       setJobId(id);
-      setView("progress");
-    },
-  });
-  const retry = useMutation({
-    mutationFn: retryImport,
-    onSuccess: (id) => {
-      setJobId(id);
-      setFailure(null);
       setView("progress");
     },
   });
@@ -127,11 +90,8 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
     setFile(null);
     setFileError(null);
     setJobId(null);
-    setDraft(null);
-    setFailure(null);
     setSource("");
     start.reset();
-    retry.reset();
   };
 
   const onOpenChange = (next: boolean) => {
@@ -177,11 +137,9 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
   const tryAnother = () => {
     setView("form");
     setJobId(null);
-    setFailure(null);
     setFile(null);
     setFileError(null);
     start.reset();
-    retry.reset();
   };
 
   const title = {
@@ -334,7 +292,10 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
 
             {start.error && (
               <ErrorAlert
-                {...splitHeadline(start.error.message, "The import didn't start")}
+                {...splitHeadline(
+                  start.error.message,
+                  "The import didn't start",
+                )}
                 onRetry={
                   start.error instanceof HttpError && start.error.status === 413
                     ? () => {
@@ -376,76 +337,18 @@ export function ImportDialog({ trigger, defaultUrl }: ImportDialogProps = {}) {
           </form>
         )}
 
-        {(view === "progress" || view === "failed") && jobId && (
-          <ImportProgress
-            key={jobId}
+        {view !== "form" && jobId && (
+          <ImportRun
             jobId={jobId}
-            hideBar={view === "failed"}
-            onDraft={(d) => {
-              setDraft(d);
-              setView("review");
-            }}
-            onError={(f) => {
-              setFailure(f);
-              setView("failed");
-            }}
-          />
-        )}
-
-        {view === "progress" && (
-          <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel import
-            </Button>
-          </DialogFooter>
-        )}
-
-        {view === "failed" && failure && (
-          <>
-            <ErrorAlert {...splitHeadline(failure.message, "Import failed")} />
-            {retry.error && (
-              <ErrorAlert
-                {...splitHeadline(retry.error.message, "Retry didn't start")}
-              />
-            )}
-            <DialogFooter>
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Close
-              </Button>
-              <Button variant="outline" onClick={tryAnother}>
-                Try another file
-              </Button>
-              {failure.retryable && jobId && (
-                <Button
-                  onClick={() => retry.mutate(jobId)}
-                  disabled={retry.isPending}
-                >
-                  {retry.isPending && (
-                    <Loader2
-                      data-icon="inline-start"
-                      className="animate-spin"
-                      aria-hidden
-                    />
-                  )}
-                  Retry
-                </Button>
-              )}
-            </DialogFooter>
-          </>
-        )}
-
-        {view === "review" && jobId && draft && (
-          <ImportReview
-            jobId={jobId}
-            draft={draft}
-            onSaved={() => {
+            onJobId={setJobId}
+            onViewChange={setView}
+            onClose={() => onOpenChange(false)}
+            onTryAnother={tryAnother}
+            onFinished={() => {
               reset();
               setOpen(false);
             }}
-            onDiscarded={() => {
-              reset();
-              setOpen(false);
-            }}
+            footer={(children) => <DialogFooter>{children}</DialogFooter>}
           />
         )}
       </DialogContent>
