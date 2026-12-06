@@ -10,7 +10,8 @@ export type PluckOptions = { velocity?: number; detune?: number };
 export type KarplusVoice = {
   readonly start: number;
   stop(when: number): void;
-  glide(ratio: number, when: number): void;
+  /** Pitch ratio `ratio` reached `dur` seconds after `when`, starting from ratio `from` (slides and bends). */
+  glide(ratio: number, when: number, from?: number, dur?: number): void;
 };
 
 /** Each pitch gets a few slightly different "recordings" so repeats never sound identical. */
@@ -65,9 +66,9 @@ export class KarplusSynth {
       start: t,
       // a new note on the same string stops the old one, like a real string
       stop: (at) => g.gain.setTargetAtTime(0, Math.max(at, t), 0.025),
-      glide: (ratio, at) => {
-        src.playbackRate.setValueAtTime(1, at);
-        src.playbackRate.linearRampToValueAtTime(ratio, at + 0.08);
+      glide: (ratio, at, from = 1, dur = 0.08) => {
+        src.playbackRate.setValueAtTime(from, at);
+        src.playbackRate.linearRampToValueAtTime(ratio, at + dur);
       },
     };
   }

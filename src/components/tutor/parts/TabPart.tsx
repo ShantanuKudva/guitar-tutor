@@ -1,6 +1,7 @@
 "use client";
 
 import { renderTab } from "@/lib/music/render";
+import { FOUR_FOUR, unitTicks } from "@/lib/music/meter";
 import type { UiToolInputs } from "./types";
 
 const STRING_NAMES = ["e", "B", "G", "D", "A", "E"];
@@ -16,9 +17,11 @@ export function labelTabRows(rows: string[]): string[] {
 export function tabLines(input: UiToolInputs["show_tab"]): string[] {
   const notes = [...(input.notes ?? [])].sort((a, b) => a.slot - b.slot || a.string - b.string);
   if (notes.length) {
+    const ts = input.timeSignature ?? FOUR_FOUR;
+    const beat = unitTicks(ts);
     const last = Math.max(...notes.map((n) => n.slot)) + 1;
-    const length = Math.max(input.length ?? 0, Math.ceil(last / 4) * 4);
-    const tab = renderTab({ length, chords: input.chords ?? [], notes });
+    const length = Math.max(input.length ?? 0, Math.ceil(last / beat) * beat);
+    const tab = renderTab({ length, chords: input.chords ?? [], notes, timeSignature: ts });
     const lines = labelTabRows(tab.rows);
     return input.chords?.length ? [`  ${tab.chordLine}`.trimEnd(), ...lines] : lines;
   }

@@ -44,7 +44,7 @@ const loadSeed = async () => JSON.parse(await fs.readFile(seedPath, "utf8"));
 
 function brokenSong(seed: Record<string, unknown>) {
   const s = structuredClone(seed) as { riffs: { length: number; chords: { name: string }[] }[] };
-  s.riffs[0].length = 66; // not a multiple of 4
+  s.riffs[0].length = 400; // not a whole number of 4/4 bars (96 ticks)
   s.riffs[0].chords[1].name = "Fmaj9"; // not defined in chords
   return s;
 }
@@ -88,9 +88,26 @@ describe("save_song handler", () => {
     const { handler, state } = createSaveSongHandler(async () => {});
     const r = await handler({ song: seed });
     expect(r.content[0].text).toBe("saved");
-    expect(state.song?.formatVersion).toBe(2);
+    expect(state.song?.formatVersion).toBe(3);
     const slots = state.song!.riffs[0].notes.map((n) => n.slot);
     expect(slots).toEqual([...slots].sort((a, b) => a - b));
+  });
+
+  it("still accepts a v2 song (16th-note slots), migrating it to ticks", async () => {
+    const v2 = await loadSeed();
+    v2.formatVersion = 2;
+    delete v2.meta.timeSignature;
+    delete v2.meta.ticksPerBeat;
+    for (const r of v2.riffs) {
+      r.length /= 6;
+      for (const c of r.chords) c.slot /= 6;
+      for (const n of r.notes) n.slot /= 6;
+    }
+    for (const s of v2.sections) for (const l of s.lines) [l.fromSlot, l.toSlot] = [l.fromSlot / 6, l.toSlot / 6];
+    const { handler, state } = createSaveSongHandler(async () => {});
+    const r = await handler({ song: v2 });
+    expect(r.content[0].text).toBe("saved");
+    expect(state.song).toEqual(await loadSeed());
   });
 
   it("still accepts a song written the v1 way (tab rows), migrating it to notes", async () => {
@@ -118,7 +135,9 @@ describe("save_song handler", () => {
     const r = await handler({ song: bad });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain('riffs[0].chords[1].name: chord "Fmaj9" is not defined in chords');
-    expect(r.content[0].text).toContain("riffs[0].length: length 66 is not a multiple of 4; a riff ends on a beat (a 4/4 bar is 16 slots)");
+    expect(r.content[0].text).toContain(
+      "riffs[0].length: length 400 is not a whole number of 4/4 bars (96 ticks each at 24 ticks per quarter note); use 384, or give the riff its own timeSignature",
+    );
     expect(r.content[0].text).toContain("2 attempts left");
     const n = (validateSong(bad, { strict: true }) as { errors: string[] }).errors.length;
     expect(n).toBeGreaterThanOrEqual(2);
@@ -281,10 +300,97 @@ describe("runImport", () => {
     if (!draft || draft.type !== "draft") throw new Error("no draft");
     expect(draft.song.meta).toMatchObject({ categories: ["fingerpicking", "arpeggios"], difficulty: 2, source: "test-tune.musicxml" });
     expect(validateSong(draft.song, { strict: true }).ok).toBe(true);
-    expect(draft.warnings).toContain("2 triplet notes were rounded to the nearest 16th note");
+    // the tune's triplet sits exactly on the tick grid: nothing is rounded any more
+    expect(draft.warnings.some((w) => /rounded|nearest/.test(w))).toBe(false);
     expect(draft.warnings).toContain("Claude picked the categories (fingerpicking, arpeggios) and the difficulty (2 of 5)");
     expect(draft.track).toBeUndefined(); // one track only
     await expect(fs.readFile(path.join(dir, "imports", id, "song.json"), "utf8")).resolves.toContain("Test Tune");
+  });
+
+  it("saves a 12/8 song from the Claude import path, with triplet feel, a bend and lines checked per bar", async () => {
+    // What the agent sends after re-barring a fast-4/4 tab at its real 12/8 meter. Original music, no lyrics
+    // from any real song.
+    const bar = 144; // 12/8: 12 eighths of 12 ticks
+    const arpeggio = (fret: number) =>
+      Array.from({ length: 12 }, (_, k) => ({ slot: k * 12, string: [5, 3, 2][k % 3], fret: k % 3 === 0 ? 0 : fret }));
+    const song = {
+      formatVersion: 3,
+      meta: {
+        title: "Rolling Test",
+        artist: "Nobody",
+        instrument: "acoustic",
+        categories: ["arpeggios"],
+        difficulty: 3,
+        tuning: ["E", "A", "D", "G", "B", "E"],
+        capo: 0,
+        key: "Em",
+        bpm: 120, // quarter notes: dotted quarter = 80
+        timeSignature: { beats: 12, unit: 8 },
+        ticksPerBeat: 24,
+        source: "x",
+        importedAt: "2026-12-05T00:00:00.000Z",
+        estimated: ["timeSignature", "feel"],
+      },
+      chords: {
+        Em: { frets: [0, 0, 0, 2, 2, 0], fingers: [0, 0, 0, 2, 3, 0] },
+        C: { frets: [0, 1, 0, 2, 3, null], fingers: [0, 1, 0, 2, 3, 0] },
+      },
+      riffs: [
+        {
+          id: "verse",
+          name: "Verse · Em C",
+          length: bar * 2,
+          chords: [
+            { name: "Em", slot: 0 },
+            { name: "C", slot: bar },
+          ],
+          notes: [
+            ...arpeggio(2),
+            ...arpeggio(2).map((n) => ({ ...n, slot: n.slot + bar })).slice(0, 11),
+            { slot: bar + 132, string: 1, fret: 5, bend: { amount: 2, release: true } },
+          ],
+        },
+        // one bar of 6/8 before the repeat
+        { id: "turn", name: "Turn · C", length: 72, timeSignature: { beats: 6, unit: 8 }, chords: [{ name: "C", slot: 0 }], notes: arpeggio(1).slice(0, 6) },
+      ],
+      arrangement: [
+        { riffId: "verse", dynamic: "mp" },
+        { riffId: "turn", dynamic: "mp" },
+        { riffId: "verse", dynamic: "mf" },
+      ],
+      sections: [
+        {
+          name: "Verse",
+          lines: [
+            { chords: [{ name: "Em", pos: 0 }, { name: "C", pos: 20 }], lyric: "rolling along the river slowly down to the sea", riffId: "verse", pass: 0, fromSlot: 0, toSlot: bar * 2 },
+            { chords: [{ name: "C", pos: 0 }], lyric: "", riffId: "turn", pass: 1, fromSlot: 0, toSlot: 72 },
+            { chords: [{ name: "Em", pos: 0 }, { name: "C", pos: 18 }], lyric: "rolling along and home again", riffId: "verse", pass: 2, fromSlot: 0, toSlot: bar * 2 },
+          ],
+        },
+      ],
+    };
+    // first try squeezes a 9-word line into one bar: rejected per 12/8 bar, then fixed
+    const squeezed = structuredClone(song);
+    squeezed.sections[0].lines[0].toSlot = bar;
+    squeezed.sections[0].lines[0].chords = [{ name: "Em", pos: 0 }];
+    runAgentMock.mockImplementation(fakeAgent([squeezed, song]));
+    const id = createJob({ kind: "url", url: "https://example.com/tab.txt" });
+    const events = await runAndCollect(id);
+
+    const results = events.flatMap((e) => (e.type === "step" && e.step === "build" ? [e.detail ?? ""] : []));
+    expect(results.some((d) => d.includes("attempt 2"))).toBe(true);
+    const draft = events.find((e) => e.type === "draft");
+    if (!draft || draft.type !== "draft") throw new Error("no draft");
+    expect(draft.song.meta.timeSignature).toEqual({ beats: 12, unit: 8 });
+    expect(draft.song.riffs[1].timeSignature).toEqual({ beats: 6, unit: 8 });
+    expect(draft.song.riffs[0].notes.at(-1)).toMatchObject({ bend: { amount: 2, release: true } });
+    expect(draft.warnings).toContain("The source doesn't mark the meter; Claude chose 12/8");
+    expect(draft.warnings).toContain("Claude chose the rhythmic feel (straight, swung or triplets) from what it knows of the song");
+    // the prompt Claude worked from teaches ticks, meters and bends
+    const opts = runAgentMock.mock.calls[0][0];
+    expect(opts.systemPrompt).toContain("24 ticks per quarter note");
+    expect(opts.systemPrompt).toContain("re-bar the music at the real meter");
+    expect(opts.systemPrompt).toContain('"bend"');
   });
 
   it("keeps the guessed categories when the category call fails", async () => {

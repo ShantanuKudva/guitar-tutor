@@ -8,14 +8,18 @@
  * - planEvent() turns a tab event into timed notes: dynamics × accent, and with Natural feel a few ms of
  *   timing drift, ±9% velocity, ±4 cents, and a low-to-high roll when several strings sound together.
  * - play() keeps one voice per string: a new note stops the previous one on that string; a slide glides
- *   the ringing note's pitch instead of re-picking.
+ *   the ringing note's pitch instead of re-picking. A bend uses the same glide on the note just picked:
+ *   up by its semitones shortly after the attack, and back down again when it is released.
  * - click() is the metronome. It is never humanised.
  */
 
 import type { TabNote } from "@/lib/music/tab";
 import { midiFor, OPEN_MIDI } from "@/lib/music/notes";
 import { velocityFor } from "@/lib/music/dynamics";
+import { FOUR_FOUR, barTicks, isBackbeat, onPulse, secondsPerTick, strumDirection, type TimeSignature } from "@/lib/music/meter";
 import { KarplusSynth, type KarplusVoice } from "./karplus";
+
+export { strumDirection };
 
 export type SoundStatus = "idle" | "loading" | "samples" | "synth";
 
@@ -30,11 +34,24 @@ export type PlannedNote = {
   detune: number;
   /** Slide target: glide the note ringing on this string instead of plucking. */
   slide: boolean;
+  /**
+   * Bend: after the pick, glide up `semitones` starting at `upAt` over `glide` seconds; with `downAt`, glide
+   * back to the fretted pitch from then (a release).
+   */
+  bend?: { semitones: number; upAt: number; glide: number; downAt?: number };
 };
 
 export type PlanOptions = {
-  /** 16th-note slot of the event inside its riff (drives the accent). */
+  /** Tick of the event inside its riff, 24 per quarter note (drives the accent and the strum direction). */
   slot: number;
+  /** The riff's meter. Default 4/4. */
+  meter?: TimeSignature;
+  /** Strum direction worked out by parseRiff (it knows the triplets around the event). Default: from the tick. */
+  dir?: "down" | "up";
+  /** Seconds per tick at the current tempo; with `span`, times a bend's release. Default 90 bpm. */
+  secPerTick?: number;
+  /** Ticks until the next event on the timeline; a note's own duration wins. Default one beat. */
+  span?: number;
   capo: number;
   /** Section dynamic gain (DYN_GAIN). */
   dynGain: number;
@@ -44,10 +61,16 @@ export type PlanOptions = {
   random?: () => number;
 };
 
-/** Timed notes for one tab event, low string first. Pure; see the file comment for what it adds. */
-/** Strum direction for a chord on 16th-note `slot`: downs on the beats and the 8th downbeats, ups on the "&" and 16th offbeats. */
-export function strumDirection(slot: number): "down" | "up" {
-  return slot % 2 === 1 || slot % 4 === 2 ? "up" : "down";
+/**
+ * When a bend moves: up from 30 ms after the pick over a quarter of the note (40 to 120 ms), and with a
+ * release, back down from 60% of the note (at least 150 ms after the pick). `noteSec` is how long the note
+ * rings before the next one.
+ */
+export function planBend(bend: { amount: number; release?: boolean }, when: number, noteSec: number): NonNullable<PlannedNote["bend"]> {
+  const glide = Math.min(0.12, Math.max(0.04, noteSec * 0.25));
+  const out: NonNullable<PlannedNote["bend"]> = { semitones: bend.amount, upAt: when + 0.03, glide };
+  if (bend.release) out.downAt = when + Math.max(0.15, noteSec * 0.6);
+  return out;
 }
 
 /**
@@ -57,9 +80,12 @@ export function strumDirection(slot: number): "down" | "up" {
  * and the backbeats (2 and 4) are accented. Two-string and single notes are picked as before.
  */
 export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptions): PlannedNote[] {
-  const { slot, capo, dynGain, natural, open = OPEN_MIDI, random = Math.random } = opts;
+  const { slot, capo, dynGain, natural, open = OPEN_MIDI, random = Math.random, meter = FOUR_FOUR } = opts;
   const rnd = (a: number) => (random() * 2 - 1) * a;
   const base = at + (natural ? 0.004 + rnd(0.009) : 0);
+  const spt = opts.secPerTick ?? secondsPerTick(90);
+  const bendOf = (n: TabNote, when: number) =>
+    n.bend && !n.mute ? { bend: planBend(n.bend, when, (n.duration ?? opts.span ?? 24) * spt) } : {};
   // a tied note keeps ringing from the previous one, so it isn't picked again
   const picked = notes.filter((n) => !n.tie);
   const strum = picked.length >= 3;
@@ -68,24 +94,27 @@ export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptio
     const ordered = [...picked].sort((x, y) => y.s - x.s); // low string first
     return ordered.map((n, i) => {
       const roll = ordered.length > 1 ? i * (natural ? 0.011 + random() * 0.006 : 0.008) : 0;
-      const v = velocityFor(slot, n.s);
+      const v = velocityFor(slot, n.s, meter);
+      const when = Math.max(0, base + roll);
       return {
         string: n.s,
         midi: midiFor(n.s, n.f, capo, open),
-        when: Math.max(0, base + roll),
+        when,
         // a muted (x) note is a soft, short thud rather than a ringing pitch
         velocity: (natural ? v * (1 + rnd(0.09)) : v) * dynGain * (n.mute ? 0.35 : 1),
         detune: natural ? rnd(4) : 0,
         slide: n.slide,
+        ...bendOf(n, when),
       };
     });
   }
 
-  const dir = strumDirection(slot);
+  const dir = opts.dir ?? strumDirection(slot, meter);
   // down: low string first (5 = low E); up: high string first, top four strings only
   const ordered =
     dir === "down" ? [...picked].sort((x, y) => y.s - x.s) : [...picked].sort((x, y) => x.s - y.s).filter((n) => n.s <= 3);
-  const accent = slot % 16 === 0 ? 1.15 : slot % 8 === 4 ? 1.07 : slot % 4 === 0 ? 1 : 0.92;
+  const bar = barTicks(meter);
+  const accent = ((slot % bar) + bar) % bar === 0 ? 1.15 : isBackbeat(slot, meter) ? 1.07 : onPulse(slot, meter) ? 1 : 0.92;
   const stroke = (dir === "down" ? 1 : 0.72) * accent * (natural ? 1 + rnd(0.08) : 1);
   // total time across the strings: ~16 ms for a hard stroke, up to ~32 ms for a soft one
   const spread = Math.max(0.012, 0.04 - 0.02 * Math.min(1.2, stroke * dynGain)) * (natural ? 1 + rnd(0.2) : 1);
@@ -93,13 +122,15 @@ export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptio
   return ordered.map((n, i) => {
     const taper = 1 - 0.05 * i; // the pick loses a little energy as it crosses the strings
     const jitter = natural ? rnd(gap * 0.25) : 0;
+    const when = Math.max(0, base + i * gap + (i > 0 ? jitter : 0));
     return {
       string: n.s,
       midi: midiFor(n.s, n.f, capo, open),
-      when: Math.max(0, base + i * gap + (i > 0 ? jitter : 0)),
+      when,
       velocity: stroke * taper * dynGain * (n.mute ? 0.35 : 1),
       detune: natural ? rnd(4) : 0,
       slide: n.slide,
+      ...bendOf(n, when),
     };
   });
 }
@@ -123,7 +154,8 @@ export interface PlayerEngine {
   outputLatency?(): number;
 }
 
-type Voice = { start: number; midi: number; stop(when: number): void; glide(ratio: number, when: number): void };
+/** glide(): pitch ratio `ratio` (relative to the picked note) reached `dur` seconds after `when`, starting from ratio `from`. */
+type Voice = { start: number; midi: number; stop(when: number): void; glide(ratio: number, when: number, from?: number, dur?: number): void };
 
 /** The node soundfont-player's play() really returns (sample-player). Its .d.ts says Player. */
 type SampleNode = GainNode & { source: AudioBufferSourceNode; stop(when?: number): void };
@@ -312,6 +344,11 @@ export class AudioEngine implements PlayerEngine {
       if (!v) continue;
       this.strings[n.string] = v;
       this.voices.push(v);
+      if (n.bend) {
+        const ratio = Math.pow(2, n.bend.semitones / 12);
+        v.glide(ratio, Math.max(n.bend.upAt, ctx.currentTime), 1, n.bend.glide);
+        if (n.bend.downAt !== undefined) v.glide(1, Math.max(n.bend.downAt, ctx.currentTime), ratio, n.bend.glide);
+      }
     }
   }
 
@@ -335,9 +372,9 @@ export class AudioEngine implements PlayerEngine {
             // already stopped
           }
         },
-        glide: (ratio, at) => {
-          node.source.playbackRate.setValueAtTime(rate, at);
-          node.source.playbackRate.linearRampToValueAtTime(rate * ratio, at + 0.08);
+        glide: (ratio, at, from = 1, dur = 0.08) => {
+          node.source.playbackRate.setValueAtTime(rate * from, at);
+          node.source.playbackRate.linearRampToValueAtTime(rate * ratio, at + dur);
         },
       };
     }

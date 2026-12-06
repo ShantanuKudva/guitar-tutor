@@ -21,6 +21,7 @@ import type { ChordShape } from "@/lib/song/schema";
 import type { TabNote } from "@/lib/music/tab";
 import type { FretWindow } from "@/lib/music/window";
 import { FLAT_NAMES, OPEN_MIDI, SHARP_NAMES, STRING_NAMES } from "@/lib/music/notes";
+import { bendLabel } from "@/lib/music/meter";
 import { cn } from "@/lib/utils";
 
 export type FingerRole = "played" | "ghost" | "prev";
@@ -202,6 +203,7 @@ ${STRING_PX.map((h, i) => `.gt-fb .guitar fieldset.string:nth-of-type(${i + 1}) 
 .gt-fb .guitar .finger:has(> [data-role="prev"]){background:color-mix(in oklab,var(--fb-note) 30%,transparent);border-bottom-color:transparent;box-shadow:none;color:transparent}
 [data-gt="night"] .gt-fb .guitar .finger:has(> [data-role="played"]){filter:drop-shadow(0 0 6px oklch(.82 .15 78/.7))}
 .gt-fb .gt-note{font-size:1.25em;font-weight:600;line-height:1;white-space:nowrap}
+.gt-fb .gt-bend{font-size:.75em;font-weight:700;margin-left:.15em;vertical-align:super}
 .gt-fb .gt-inlay{display:block;width:1.5em;height:1.5em;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fffdf6,#e9e4d8 60%,#bdb6a6);box-shadow:0 0 1px rgb(0 0 0/.4)}
 .gt-fb .gt-inlay-pair{display:flex;flex-direction:column;gap:6.5em}
 @keyframes gt-pop{from{transform:scale(.7)}to{transform:scale(1)}}
@@ -243,6 +245,7 @@ export function Fretboard({
   const frets = guitarFrets(win, capo);
   const { strings, roles } = computeFingering(shape, notes, capo, prev);
   const slideStrings = new Set(notes.filter((n) => n.slide).map((n) => n.s));
+  const bends = new Map(notes.filter((n) => n.bend && !n.mute).map((n) => [n.s, n.bend!]));
   const names = flats ? FLAT_NAMES : SHARP_NAMES;
 
   const showCapo = capo > 0 && frets.from === capo;
@@ -268,6 +271,7 @@ export function Fretboard({
       <span className="gt-note" data-role={roles[string] ?? "ghost"}>
         {slideStrings.has(string) && roles[string] === "played" ? "↗" : ""}
         {names[((midi % 12) + 12) % 12]}
+        {bends.has(string) && roles[string] === "played" ? <BendMark bend={bends.get(string)!} /> : null}
       </span>
     );
   };
@@ -293,6 +297,20 @@ export function Fretboard({
         {children}
       </div>
     </div>
+  );
+}
+
+/** "↑½" for a bend of one semitone, "↑full↓" for a whole-tone bend that is released. */
+export function bendText(bend: { amount: number; release?: boolean }): string {
+  return `↑${bendLabel(bend.amount)}${bend.release ? "↓" : ""}`;
+}
+
+function BendMark({ bend }: { bend: { amount: number; release?: boolean } }) {
+  const what = `bend ${bendLabel(bend.amount)}${bend.release ? " and release" : ""}`;
+  return (
+    <sup className="gt-bend" data-testid="bend-label" title={what} aria-label={what}>
+      {bendText(bend)}
+    </sup>
   );
 }
 

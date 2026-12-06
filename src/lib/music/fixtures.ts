@@ -1,6 +1,6 @@
 // Test fixtures shared by the music tests. Not imported by app code.
 import type { Riff, Song } from "@/lib/song/schema";
-import { migrateRiff, type RiffV1 } from "@/lib/song/migrate";
+import { migrateRiff, riffV2toV3, type RiffV1 } from "@/lib/song/migrate";
 import seed from "../../../seed/songs/capo-study-no-1/song.json";
 
 export const seedSong = seed as unknown as Song;
@@ -12,7 +12,7 @@ export const riffById = (id: string): Riff => {
 };
 
 // The original "demo" exercise from catalogue/pages/play.html, in the v1 tab-row format: climbs the
-// neck with two-digit frets and a slide. demoRiff is the same riff migrated to v2.
+// neck with two-digit frets and a slide. demoRiff is the same riff migrated to v3 (ticks).
 export const demoRiffV1: RiffV1 = {
   id: "demo",
   name: "Demo: lead climb",
@@ -31,4 +31,4 @@ export const demoRiffV1: RiffV1 = {
   ],
 };
 
-export const demoRiff: Riff = migrateRiff(demoRiffV1);
+export const demoRiff = riffV2toV3(migrateRiff(demoRiffV1)) as Riff;

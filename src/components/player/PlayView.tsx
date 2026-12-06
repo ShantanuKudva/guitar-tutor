@@ -11,6 +11,7 @@ import { useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { STRING_LONG_NAMES } from "@/lib/music/notes";
+import { bendLabel } from "@/lib/music/meter";
 import { cn } from "@/lib/utils";
 import { ChordDiagram } from "./ChordDiagram";
 import { LyricSheet } from "./LyricSheet";
@@ -72,7 +73,11 @@ export function PlayView({ className }: { className?: string }) {
   }`;
   const fretLabel = event.notes.length
     ? `${STRING_LONG_NAMES[event.notes[0].s]} string · ${event.notes
-        .map((n) => (n.f === 0 ? (capo ? `open (capo ${capo})` : "open") : `fret ${n.f + capo}${capo ? ` (tab ${n.f})` : ""}`))
+        .map(
+          (n) =>
+            (n.f === 0 ? (capo ? `open (capo ${capo})` : "open") : `fret ${n.f + capo}${capo ? ` (tab ${n.f})` : ""}`) +
+            (n.bend && !n.mute ? `, bend ${bendLabel(n.bend.amount)}${n.bend.release ? " and release" : ""}` : ""),
+        )
         .join(" + ")}`
     : "";
   const section = p.line ? song.sections[p.line.sectionIndex] : undefined;

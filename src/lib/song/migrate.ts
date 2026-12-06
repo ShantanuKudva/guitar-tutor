@@ -1,11 +1,21 @@
 /*
- * song.json format migration. Version 1 stored each riff as six ASCII tab rows plus chord columns and
- * per-chord slot counts; version 2 stores the notes as data ({ slot, string, fret }). migrateSong()
- * converts v1 to v2 with the exact parser v1 songs were played with (parseRiffV1, the old parseRiff), so
- * an old song plays the same notes on the same slots after migration.
+ * song.json format migration.
+ * - Version 1 stored each riff as six ASCII tab rows plus chord columns and per-chord slot counts.
+ * - Version 2 stores the notes as data ({ slot, string, fret }) on 16th-note slots, always in 4/4.
+ * - Version 3 keeps the same shape, but `slot`, `length`, chord slots and line ranges are ticks, 24 to a
+ *   quarter note, and the song has a time signature (meta.timeSignature, default 4/4; riffs may override it).
+ *
+ * migrateSong() converts v1 to v2 with the exact parser v1 songs were played with (parseRiffV1, the old
+ * parseRiff), then v2 to v3 by multiplying every slot by 6 in 4/4. A 16th-note slot lasted 60 / bpm / 4
+ * seconds and a tick lasts 60 / bpm / 24, so every note starts at exactly the same time after migration.
  *
  * No runtime import of schema.ts here: SongSchema runs migrateSong() as a preprocess step.
  */
+
+/** Ticks per v2 16th-note slot. */
+export const TICKS_PER_SLOT = 6;
+/** Ticks per v2 4/4 bar (16 slots). */
+const V2_BAR = 16;
 
 /** A v1 riff: tab rows, high e first; chord columns; 16th-note slots per chord. */
 export type RiffV1 = {
@@ -123,17 +133,72 @@ export function migrateRiff(riff: RiffV1): RiffV2 {
   return { id: riff.id, name: riff.name, length: total, chords: outChords, notes };
 }
 
+const times = (x: unknown) => (typeof x === "number" ? x * TICKS_PER_SLOT : x);
+
 /**
- * Converts a v1 song (riffs with rows/chords{col}/slots) to v2 and sets formatVersion: 2. Riffs already in
- * the v2 shape are left alone, so it is safe to call on anything; non-objects come back unchanged.
+ * The meter a v2 riff needs so its length is whole bars. v2 riffs were only required to end on a beat, so a
+ * riff of 12 slots (3 beats) can't be cut into 4/4 bars: it gets 3/4. 4/4 when it fits, then 3/4 and 2/4,
+ * else one bar of its whole length in quarter notes (5/4, 7/4). undefined means the song's 4/4 is fine.
+ */
+export function meterForV2Length(slots: number): { beats: number; unit: 4 } | undefined {
+  if (!Number.isInteger(slots) || slots <= 0 || slots % V2_BAR === 0 || slots % 4 !== 0) return undefined;
+  const beats = slots / 4;
+  for (const b of [3, 2]) if (beats % b === 0) return { beats: b, unit: 4 };
+  return { beats: Math.min(64, beats), unit: 4 };
+}
+
+/** One v2 riff (16th-note slots) as v3 (ticks). Unknown fields are kept. */
+export function riffV2toV3(riff: unknown): unknown {
+  if (!isObj(riff)) return riff;
+  const out: Record<string, unknown> = { ...riff, length: times(riff.length) };
+  if (Array.isArray(riff.chords)) out.chords = riff.chords.map((c) => (isObj(c) ? { ...c, slot: times(c.slot) } : c));
+  if (Array.isArray(riff.notes)) out.notes = riff.notes.map((n) => (isObj(n) ? { ...n, slot: times(n.slot) } : n));
+  const meter = typeof riff.length === "number" && riff.timeSignature === undefined ? meterForV2Length(riff.length) : undefined;
+  if (meter) out.timeSignature = meter;
+  return out;
+}
+
+/** The format a song object is written in: 1 (tab rows), 2 (16th-note slots) or 3 (ticks). */
+export function songVersion(raw: Record<string, unknown>): 1 | 2 | 3 {
+  if (raw.formatVersion === 3) return 3;
+  if (raw.formatVersion === 1) return 1;
+  if (raw.formatVersion === 2) return 2;
+  const meta = isObj(raw.meta) ? raw.meta : {};
+  // no formatVersion: v3 when it says so through its tick grid, v1 when every riff is tab rows, else v2
+  if (meta.ticksPerBeat === 24 || meta.timeSignature !== undefined) return 3;
+  const riffs = Array.isArray(raw.riffs) ? raw.riffs : [];
+  if (riffs.length && riffs.every(isRiffV1)) return 1;
+  return 2;
+}
+
+/**
+ * Converts a v1 or v2 song to v3 and sets formatVersion: 3. Safe to call on anything:
+ * - v1 riffs (rows/chords{col}/slots) are parsed to v2 notes first, in any song.
+ * - v2 slots, chord slots, lengths and line ranges are multiplied by 6, with meta.timeSignature 4/4 and
+ *   meta.ticksPerBeat 24. A riff whose length isn't whole 4/4 bars gets its own meter (see meterForV2Length).
+ * - A v3 song is returned as it is, except that a riff still sent as tab rows is converted (to ticks).
+ * Non-objects come back unchanged.
  */
 export function migrateSong<T = unknown>(raw: T): T {
   if (!isObj(raw)) return raw;
+  const version = songVersion(raw);
   const riffs = Array.isArray(raw.riffs) ? raw.riffs : null;
-  const needs = riffs?.some(isRiffV1) ?? false;
-  if (!needs && raw.formatVersion === 2) return raw;
-  const out: Record<string, unknown> = { formatVersion: 2, ...raw };
-  if (riffs && needs) out.riffs = riffs.map((r) => (isRiffV1(r) ? migrateRiff(r) : r));
-  if (needs || out.formatVersion === undefined || out.formatVersion === 1) out.formatVersion = 2;
+  const hasRows = riffs?.some(isRiffV1) ?? false;
+  if (version === 3 && !hasRows) return raw;
+  const out: Record<string, unknown> = { ...raw, formatVersion: 3 };
+  if (version === 3) {
+    // a v3 song with a riff written as tab rows: only that riff needs converting
+    out.riffs = riffs!.map((r) => (isRiffV1(r) ? riffV2toV3(migrateRiff(r)) : r));
+    return out as T;
+  }
+  if (riffs) out.riffs = riffs.map((r) => riffV2toV3(isRiffV1(r) ? migrateRiff(r) : r));
+  const meta = isObj(raw.meta) ? raw.meta : null;
+  if (meta) out.meta = { ...meta, timeSignature: { beats: 4, unit: 4 }, ticksPerBeat: 24 };
+  if (Array.isArray(raw.sections))
+    out.sections = raw.sections.map((sec) =>
+      isObj(sec) && Array.isArray(sec.lines)
+        ? { ...sec, lines: sec.lines.map((l) => (isObj(l) ? { ...l, fromSlot: times(l.fromSlot), toSlot: times(l.toSlot) } : l)) }
+        : sec,
+    );
   return out as T;
 }

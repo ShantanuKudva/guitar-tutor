@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "meta": {
     "title": "Capo Study No. 1",
     "artist": "Guitar Tutor",
@@ -21,7 +21,12 @@
     "key": "B♭m",
     "bpm": 76,
     "source": "Original demo bundled with Guitar Tutor",
-    "importedAt": "2026-12-05T00:00:00.000Z"
+    "importedAt": "2026-12-05T00:00:00.000Z",
+    "timeSignature": {
+      "beats": 4,
+      "unit": 4
+    },
+    "ticksPerBeat": 24
   },
   "chords": {
     "Am": {
@@ -102,7 +107,7 @@
     {
       "id": "study",
       "name": "Study pattern",
-      "length": 64,
+      "length": 384,
       "chords": [
         {
           "name": "Am",
@@ -110,23 +115,23 @@
         },
         {
           "name": "F",
-          "slot": 16
+          "slot": 96
         },
         {
           "name": "G",
-          "slot": 24
+          "slot": 144
         },
         {
           "name": "Am",
-          "slot": 32
+          "slot": 192
         },
         {
           "name": "C",
-          "slot": 48
+          "slot": 288
         },
         {
           "name": "G",
-          "slot": 56
+          "slot": 336
         }
       ],
       "notes": [
@@ -136,77 +141,77 @@
           "fret": 0
         },
         {
-          "slot": 2,
-          "string": 2,
-          "fret": 2
-        },
-        {
-          "slot": 4,
-          "string": 1,
-          "fret": 1
-        },
-        {
-          "slot": 6,
-          "string": 0,
-          "fret": 0
-        },
-        {
-          "slot": 8,
-          "string": 1,
-          "fret": 1
-        },
-        {
-          "slot": 10,
-          "string": 2,
-          "fret": 2
-        },
-        {
           "slot": 12,
-          "string": 3,
-          "fret": 2
-        },
-        {
-          "slot": 14,
-          "string": 2,
-          "fret": 2
-        },
-        {
-          "slot": 16,
-          "string": 5,
-          "fret": 1
-        },
-        {
-          "slot": 18,
-          "string": 2,
-          "fret": 2
-        },
-        {
-          "slot": 20,
-          "string": 1,
-          "fret": 1
-        },
-        {
-          "slot": 22,
           "string": 2,
           "fret": 2
         },
         {
           "slot": 24,
-          "string": 5,
-          "fret": 3
-        },
-        {
-          "slot": 26,
-          "string": 2,
-          "fret": 0
-        },
-        {
-          "slot": 28,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 30,
+          "slot": 36,
+          "string": 0,
+          "fret": 0
+        },
+        {
+          "slot": 48,
+          "string": 1,
+          "fret": 1
+        },
+        {
+          "slot": 60,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 72,
+          "string": 3,
+          "fret": 2
+        },
+        {
+          "slot": 84,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 96,
+          "string": 5,
+          "fret": 1
+        },
+        {
+          "slot": 108,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 120,
+          "string": 1,
+          "fret": 1
+        },
+        {
+          "slot": 132,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 144,
+          "string": 5,
+          "fret": 3
+        },
+        {
+          "slot": 156,
+          "string": 2,
+          "fret": 0
+        },
+        {
+          "slot": 168,
+          "string": 1,
+          "fret": 1
+        },
+        {
+          "slot": 180,
           "string": 1,
           "fret": 3,
           "slide": {
@@ -214,87 +219,87 @@
           }
         },
         {
-          "slot": 32,
+          "slot": 192,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 32,
+          "slot": 192,
           "string": 4,
           "fret": 0
         },
         {
-          "slot": 34,
+          "slot": 204,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 36,
+          "slot": 216,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 38,
+          "slot": 228,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 40,
+          "slot": 240,
           "string": 3,
           "fret": 2
         },
         {
-          "slot": 42,
+          "slot": 252,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 44,
+          "slot": 264,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 46,
+          "slot": 276,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 48,
+          "slot": 288,
           "string": 4,
           "fret": 3
         },
         {
-          "slot": 50,
+          "slot": 300,
           "string": 2,
           "fret": 0
         },
         {
-          "slot": 52,
+          "slot": 312,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 54,
+          "slot": 324,
           "string": 2,
           "fret": 0
         },
         {
-          "slot": 56,
+          "slot": 336,
           "string": 5,
           "fret": 3
         },
         {
-          "slot": 58,
+          "slot": 348,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 60,
+          "slot": 360,
           "string": 0,
           "fret": 3
         },
         {
-          "slot": 61,
+          "slot": 366,
           "string": 1,
           "fret": 0
         }
@@ -303,7 +308,7 @@
     {
       "id": "lift",
       "name": "Lift · C G Am",
-      "length": 48,
+      "length": 288,
       "chords": [
         {
           "name": "C",
@@ -311,11 +316,11 @@
         },
         {
           "name": "G",
-          "slot": 16
+          "slot": 96
         },
         {
           "name": "Am",
-          "slot": 32
+          "slot": 192
         }
       ],
       "notes": [
@@ -325,122 +330,122 @@
           "fret": 3
         },
         {
-          "slot": 2,
+          "slot": 12,
           "string": 2,
           "fret": 0
         },
         {
-          "slot": 4,
+          "slot": 24,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 6,
+          "slot": 36,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 8,
+          "slot": 48,
           "string": 3,
           "fret": 2
         },
         {
-          "slot": 10,
+          "slot": 60,
           "string": 2,
           "fret": 0
         },
         {
-          "slot": 12,
+          "slot": 72,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 14,
+          "slot": 84,
           "string": 2,
           "fret": 0
         },
         {
-          "slot": 16,
+          "slot": 96,
           "string": 5,
           "fret": 3
         },
         {
-          "slot": 18,
+          "slot": 108,
           "string": 3,
           "fret": 0
         },
         {
-          "slot": 20,
+          "slot": 120,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 22,
+          "slot": 132,
           "string": 0,
           "fret": 3
         },
         {
-          "slot": 24,
+          "slot": 144,
           "string": 4,
           "fret": 2
         },
         {
-          "slot": 26,
+          "slot": 156,
           "string": 3,
           "fret": 0
         },
         {
-          "slot": 28,
+          "slot": 168,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 30,
+          "slot": 180,
           "string": 3,
           "fret": 0
         },
         {
-          "slot": 32,
+          "slot": 192,
           "string": 4,
           "fret": 0
         },
         {
-          "slot": 34,
+          "slot": 204,
           "string": 3,
           "fret": 2
         },
         {
-          "slot": 36,
+          "slot": 216,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 38,
+          "slot": 228,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 40,
+          "slot": 240,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 40,
+          "slot": 240,
           "string": 4,
           "fret": 0
         },
         {
-          "slot": 41,
+          "slot": 246,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 43,
+          "slot": 258,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 45,
+          "slot": 270,
           "string": 2,
           "fret": 2
         }
@@ -449,7 +454,7 @@
     {
       "id": "turn",
       "name": "Turn · F G",
-      "length": 16,
+      "length": 96,
       "chords": [
         {
           "name": "F",
@@ -457,7 +462,7 @@
         },
         {
           "name": "G",
-          "slot": 8
+          "slot": 48
         }
       ],
       "notes": [
@@ -467,37 +472,37 @@
           "fret": 1
         },
         {
-          "slot": 2,
+          "slot": 12,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 4,
+          "slot": 24,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 6,
+          "slot": 36,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 8,
+          "slot": 48,
           "string": 5,
           "fret": 3
         },
         {
-          "slot": 10,
+          "slot": 60,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 12,
+          "slot": 72,
           "string": 0,
           "fret": 3
         },
         {
-          "slot": 13,
+          "slot": 78,
           "string": 1,
           "fret": 0
         }
@@ -506,7 +511,7 @@
     {
       "id": "close",
       "name": "Close",
-      "length": 64,
+      "length": 384,
       "chords": [
         {
           "name": "Am",
@@ -514,19 +519,19 @@
         },
         {
           "name": "G",
-          "slot": 16
+          "slot": 96
         },
         {
           "name": "Am",
-          "slot": 32
+          "slot": 192
         },
         {
           "name": "F",
-          "slot": 48
+          "slot": 288
         },
         {
           "name": "G",
-          "slot": 56
+          "slot": 336
         }
       ],
       "notes": [
@@ -536,167 +541,167 @@
           "fret": 0
         },
         {
-          "slot": 2,
-          "string": 2,
-          "fret": 2
-        },
-        {
-          "slot": 4,
-          "string": 1,
-          "fret": 1
-        },
-        {
-          "slot": 6,
-          "string": 0,
-          "fret": 0
-        },
-        {
-          "slot": 8,
-          "string": 1,
-          "fret": 1
-        },
-        {
-          "slot": 10,
-          "string": 2,
-          "fret": 2
-        },
-        {
           "slot": 12,
-          "string": 3,
-          "fret": 2
-        },
-        {
-          "slot": 14,
           "string": 2,
           "fret": 2
-        },
-        {
-          "slot": 16,
-          "string": 0,
-          "fret": 3
-        },
-        {
-          "slot": 16,
-          "string": 5,
-          "fret": 3
-        },
-        {
-          "slot": 18,
-          "string": 1,
-          "fret": 0
-        },
-        {
-          "slot": 20,
-          "string": 2,
-          "fret": 0
-        },
-        {
-          "slot": 22,
-          "string": 3,
-          "fret": 0
         },
         {
           "slot": 24,
+          "string": 1,
+          "fret": 1
+        },
+        {
+          "slot": 36,
+          "string": 0,
+          "fret": 0
+        },
+        {
+          "slot": 48,
+          "string": 1,
+          "fret": 1
+        },
+        {
+          "slot": 60,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 72,
+          "string": 3,
+          "fret": 2
+        },
+        {
+          "slot": 84,
+          "string": 2,
+          "fret": 2
+        },
+        {
+          "slot": 96,
+          "string": 0,
+          "fret": 3
+        },
+        {
+          "slot": 96,
           "string": 5,
           "fret": 3
         },
         {
-          "slot": 26,
+          "slot": 108,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 28,
+          "slot": 120,
+          "string": 2,
+          "fret": 0
+        },
+        {
+          "slot": 132,
+          "string": 3,
+          "fret": 0
+        },
+        {
+          "slot": 144,
+          "string": 5,
+          "fret": 3
+        },
+        {
+          "slot": 156,
+          "string": 1,
+          "fret": 0
+        },
+        {
+          "slot": 168,
           "string": 0,
           "fret": 3
         },
         {
-          "slot": 30,
+          "slot": 180,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 32,
+          "slot": 192,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 32,
+          "slot": 192,
           "string": 4,
           "fret": 0
         },
         {
-          "slot": 34,
+          "slot": 204,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 36,
+          "slot": 216,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 38,
+          "slot": 228,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 40,
+          "slot": 240,
           "string": 3,
           "fret": 2
         },
         {
-          "slot": 42,
+          "slot": 252,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 44,
+          "slot": 264,
           "string": 0,
           "fret": 0
         },
         {
-          "slot": 46,
+          "slot": 276,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 48,
+          "slot": 288,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 48,
+          "slot": 288,
           "string": 5,
           "fret": 1
         },
         {
-          "slot": 50,
+          "slot": 300,
           "string": 3,
           "fret": 3
         },
         {
-          "slot": 52,
+          "slot": 312,
           "string": 2,
           "fret": 2
         },
         {
-          "slot": 54,
+          "slot": 324,
           "string": 1,
           "fret": 1
         },
         {
-          "slot": 56,
+          "slot": 336,
           "string": 0,
           "fret": 3
         },
         {
-          "slot": 56,
+          "slot": 336,
           "string": 1,
           "fret": 0
         },
         {
-          "slot": 56,
+          "slot": 336,
           "string": 5,
           "fret": 3
         }
@@ -768,7 +773,7 @@
           "riffId": "study",
           "pass": 0,
           "fromSlot": 0,
-          "toSlot": 64
+          "toSlot": 384
         }
       ]
     },
@@ -794,7 +799,7 @@
           "riffId": "study",
           "pass": 1,
           "fromSlot": 0,
-          "toSlot": 32
+          "toSlot": 192
         },
         {
           "chords": [
@@ -814,8 +819,8 @@
           "lyric": "",
           "riffId": "study",
           "pass": 1,
-          "fromSlot": 32,
-          "toSlot": 64
+          "fromSlot": 192,
+          "toSlot": 384
         },
         {
           "chords": [
@@ -836,7 +841,7 @@
           "riffId": "study",
           "pass": 2,
           "fromSlot": 0,
-          "toSlot": 32
+          "toSlot": 192
         },
         {
           "chords": [
@@ -856,8 +861,8 @@
           "lyric": "",
           "riffId": "study",
           "pass": 2,
-          "fromSlot": 32,
-          "toSlot": 64
+          "fromSlot": 192,
+          "toSlot": 384
         }
       ]
     },
@@ -883,7 +888,7 @@
           "riffId": "lift",
           "pass": 3,
           "fromSlot": 0,
-          "toSlot": 48
+          "toSlot": 288
         },
         {
           "chords": [
@@ -900,7 +905,7 @@
           "riffId": "turn",
           "pass": 4,
           "fromSlot": 0,
-          "toSlot": 16
+          "toSlot": 96
         },
         {
           "chords": [
@@ -921,7 +926,7 @@
           "riffId": "lift",
           "pass": 5,
           "fromSlot": 0,
-          "toSlot": 48
+          "toSlot": 288
         },
         {
           "chords": [
@@ -938,7 +943,7 @@
           "riffId": "close",
           "pass": 6,
           "fromSlot": 0,
-          "toSlot": 32
+          "toSlot": 192
         },
         {
           "chords": [
@@ -958,8 +963,8 @@
           "lyric": "",
           "riffId": "close",
           "pass": 6,
-          "fromSlot": 32,
-          "toSlot": 64
+          "fromSlot": 192,
+          "toSlot": 384
         }
       ]
     }

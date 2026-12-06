@@ -10,7 +10,7 @@ vi.mock("react-guitar", () => ({
   ),
 }));
 
-import { computeFingering, computeStrings, Fretboard, guitarFrets } from "../Fretboard";
+import { bendText, computeFingering, computeStrings, Fretboard, guitarFrets } from "../Fretboard";
 import { seed } from "./helpers";
 
 const note = (s: number, f: number, slide = false): TabNote => ({ s, f, slide });
@@ -48,6 +48,20 @@ describe("Fretboard", () => {
     rerender(<Fretboard capo={1} window={{ start: 6, frets: 6 }} notes={[note(1, 5)]} shape={seed.chords.Am} flats />);
     expect(getByTestId("guitar").dataset.from).toBe("6");
     expect(queryByTestId("capo")).toBeNull();
+  });
+
+  it("labels a bent note with its bend, and a released bend with a down arrow", () => {
+    expect(bendText({ amount: 2 })).toBe("↑full");
+    expect(bendText({ amount: 1, release: true })).toBe("↑½↓");
+    expect(bendText({ amount: 0.5 })).toBe("↑¼");
+    const bent: TabNote = { s: 2, f: 7, slide: false, bend: { amount: 2, release: true } };
+    const { getByTestId, getAllByTestId } = render(<Fretboard capo={0} window={{ start: 4, frets: 6 }} notes={[bent, note(1, 5)]} />);
+    const labels = getAllByTestId("bend-label");
+    expect(labels).toHaveLength(1);
+    expect(labels[0]).toHaveTextContent("↑full↓");
+    expect(labels[0]).toHaveAttribute("aria-label", "bend full and release");
+    // the label sits on the G string's finger, after the fretted note's name (D)
+    expect(getByTestId("guitar").querySelector('[data-finger="2"] [data-role="played"]')?.textContent).toBe("D↑full↓");
   });
 });
 afterEachCleanup(cleanup);
