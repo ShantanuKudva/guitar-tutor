@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { PlayView } from "@/components/player/PlayView";
 import { RhythmFixPanel } from "@/components/rhythm/RhythmFixPanel";
+import { StructureFitPanel } from "@/components/structure/StructureFitPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Song } from "@/lib/song/schema";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,7 @@ export function SongTabs({ slug, song, lesson, tutor }: SongTabsProps) {
         <LessonView slug={slug} initialLesson={lesson} />
       </TabsContent>
       <TabsContent value="chords" className="pt-5">
+        <StructureFitPanel slug={slug} className="mb-4 max-w-[760px]" />
         <RhythmFixPanel slug={slug} className="mb-6 max-w-[760px]" />
         <ChordsMap song={song} />
       </TabsContent>

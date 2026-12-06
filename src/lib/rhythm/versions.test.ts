@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getSong, saveSong } from "@/lib/song/store";
+import { getSong, getSync, saveSong, saveSync } from "@/lib/song/store";
 import { makeSong } from "./__fixtures__/song";
 import { backupSong, listVersions, restoreLatest, versionName } from "./versions";
 
@@ -38,5 +38,21 @@ describe("song versions", () => {
     await restoreLatest("s");
     expect((await getSong("s"))?.song).toEqual(v1);
     expect(await restoreLatest("s")).toBeNull();
+  });
+
+  it("backs up the sync with the song when given, and puts both back on undo", async () => {
+    const v1 = makeSong([[0], [0]]);
+    const v2 = makeSong([[1], [0]]);
+    const oldSync = { version: 1 as const, createdAt: "2026-01-01T00:00:00.000Z", lines: [{ section: 0, line: 0, start: 1 }] };
+    const newSync = { ...oldSync, lines: [{ section: 0, line: 0, start: 2 }] };
+    await saveSong("s", v2);
+    await saveSync("s", newSync);
+    const name = await backupSong("s", v1, new Date("2026-01-03T00:00:00.000Z"), oldSync);
+    // the sync copy isn't listed as a version of its own
+    expect((await listVersions("s")).map((v) => v.name)).toEqual([name]);
+    await restoreLatest("s");
+    expect((await getSong("s"))?.song).toEqual(v1);
+    expect(await getSync("s")).toEqual(oldSync);
+    expect(await fs.readdir(path.join(dir, "songs", "s", "versions"))).toEqual([]);
   });
 });

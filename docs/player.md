@@ -89,6 +89,7 @@ With a sync and Follow recording timing on, whole-song playback follows the reco
 - A segment plays at its raw factor clamped to the overall factor ±15%. Every segment starts exactly on its anchor.
 - If the record is shorter than the segment at that tempo, the player cuts the notes and clicks that would fall at or after the next anchor. The next line starts on time.
 - If the record is longer, the segment ends early and the player holds, with no notes and no clicks, until the next anchor.
+- Cuts and holds are a fallback for a sheet whose bars don't match the record. [Fit structure to recording](structure.md) removes or repeats whole bars so each line lasts as many bars as on the record, after which synced playback needs almost no cuts or holds.
 - Before the first timed line the song plays at the overall factor, and the time left over is the lead-in. After the last anchor it plays at the overall factor too.
 - `end` closes the last line when that line has a tap. The player ignores an `end` that would cut the last line short.
 - If the song has lyrics, taps on instrumental lines are skipped (except as the first anchor). Their start is a guess, so the music places them.
