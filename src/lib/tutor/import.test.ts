@@ -338,4 +338,29 @@ describe("normalizeRows", () => {
     expect(out.riffs[0].rows[1]).toBe("--1----|");
   });
 });
+
+describe("countLyricLines", () => {
+  it("counts only lines sung under a chord line, not notes or credits", async () => {
+    const { countLyricLines } = await import("./import");
+    const text = [
+      "Tabbed by someone from the radio version",
+      "Let the open strings ring through the whole verse",
+      "[Verse]",
+      "Am          G",
+      "walking down the river road",
+      "C           F",
+      "counting every stone I see",
+      "G           C",
+      "paper boats and broken oars",
+      "F           G",
+      "carry all the light to me",
+      "",
+      "e|--0--1--|",
+      "Play this part twice before the chorus starts",
+    ].join("\n");
+    expect(countLyricLines(text)).toBe(4);
+    // without chords over the words, every wordy line counts
+    expect(countLyricLines("walking down the river road\ncounting every stone I see\npaper boats and broken oars")).toBe(3);
+  });
+});
 });

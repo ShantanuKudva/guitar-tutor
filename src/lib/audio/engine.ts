@@ -81,6 +81,8 @@ export interface PlayerEngine {
   stopAll(): void;
   /** Cancel notes and clicks scheduled to start in the future, e.g. after a tempo change. Ringing notes keep ringing. */
   cancelFuture?(): void;
+  /** Seconds between scheduling a sound and hearing it (the device's output delay, large on Bluetooth). */
+  outputLatency?(): number;
 }
 
 type Voice = { start: number; midi: number; stop(when: number): void; glide(ratio: number, when: number): void };
@@ -109,6 +111,35 @@ let guitarVolume = (() => {
 })();
 
 const volumeListeners = new Set<() => void>();
+
+/*
+ * Vocals offset in ms, remembered on this device (positive = vocals later). Output delay differs per
+ * device (built-in speakers vs Bluetooth headphones), so this lets the user line the record's singing up
+ * with the app's guitar by ear on top of the automatic latency compensation.
+ */
+const VOCALS_OFFSET_KEY = "gt-vocals-offset-ms";
+let vocalsOffsetMs = (() => {
+  try {
+    const v = Number(globalThis.localStorage?.getItem(VOCALS_OFFSET_KEY));
+    return Number.isFinite(v) ? Math.max(-2000, Math.min(2000, v)) : 0;
+  } catch {
+    return 0;
+  }
+})();
+
+export function getVocalsOffsetMs(): number {
+  return vocalsOffsetMs;
+}
+
+export function setVocalsOffsetMs(ms: number) {
+  vocalsOffsetMs = Math.max(-2000, Math.min(2000, Math.round(ms)));
+  try {
+    globalThis.localStorage?.setItem(VOCALS_OFFSET_KEY, String(vocalsOffsetMs));
+  } catch {
+    // storage blocked: the setting lasts for this page only
+  }
+  volumeListeners.forEach((l) => l());
+}
 
 export function getGuitarVolume(): number {
   return guitarVolume;
@@ -151,6 +182,13 @@ export class AudioEngine implements PlayerEngine {
 
   constructor(private readonly createContext: () => AudioContext = defaultContext) {
     engines.add(this);
+  }
+
+  outputLatency(): number {
+    const ctx = this.ctx as (AudioContext & { outputLatency?: number }) | null;
+    if (!ctx) return 0;
+    const v = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+    return Number.isFinite(v) ? Math.min(0.5, Math.max(0, v)) : 0;
   }
 
   /** Apply the shared guitar volume to this engine's output (notes only; the click stays as it is). */

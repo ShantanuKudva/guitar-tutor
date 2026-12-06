@@ -498,8 +498,10 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     const now = engine.now();
     // during the count-in, report the spot the song will start from
     if (now < s.countEnd) return { rec: at, rate, playing: true, countIn: true };
-    // the guitar's own clock: every event is at origin + record time × scale, holds included
-    return { rec: (now - s.origin) / s.scale, rate, playing: true, countIn: false };
+    // the guitar's own clock: every event is at origin + record time × scale, holds included. Use what is
+    // HEARD now: the audio clock runs ahead of the speakers by the output delay (big on Bluetooth).
+    const heard = now - (engine.outputLatency?.() ?? 0);
+    return { rec: (heard - s.origin) / s.scale, rate, playing: true, countIn: false };
   };
 
   const adoptSync = (next: SongSync) => {

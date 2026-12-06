@@ -83,14 +83,27 @@ const CHORD_TOKEN = /^[A-G][#b]?(m|maj7|maj|m7|7|sus2|sus4|add9|dim|aug|5|6|9)?(
 
 /** Counts sung lines in a chords-over-lyrics source: not headers, not tab rows, not chord-only lines. */
 export function countLyricLines(text: string): number {
-  return text.split(/\r?\n/).filter((raw) => {
-    const l = raw.trim();
-    if (!l || /^\[.*\]$/.test(l)) return false;
-    if (/[|]-|-{4,}/.test(l)) return false;
-    const tokens = l.split(/\s+/);
-    if (tokens.every((t) => CHORD_TOKEN.test(t))) return false;
-    return tokens.filter((t) => /[a-z]{2,}/i.test(t)).length >= 3;
-  }).length;
+  // A sung line in a chords-over-lyrics sheet has a chord line right above it. Counting only those keeps
+  // notes, credits and playing instructions ("let ring", "tabbed by …") out of the count.
+  const isChordLine = (l: string) => {
+    const tokens = l.trim().split(/\s+/).filter(Boolean);
+    return tokens.length > 0 && tokens.every((t) => CHORD_TOKEN.test(t));
+  };
+  const isWordy = (l: string) => {
+    const t = l.trim();
+    if (!t || /^\[.*\]$/.test(t) || /[|]-|-{4,}/.test(t) || isChordLine(t)) return false;
+    return t.split(/\s+/).filter((w) => /[a-z]{2,}/i.test(w)).length >= 3;
+  };
+  const lines = text.split(/\r?\n/);
+  let count = 0;
+  for (let i = 1; i < lines.length; i++) {
+    if (!isWordy(lines[i])) continue;
+    let j = i - 1;
+    while (j >= 0 && !lines[j].trim()) j--;
+    if (j >= 0 && isChordLine(lines[j])) count++;
+  }
+  // a sheet without the chords-over-lyrics layout (lyrics written between tab blocks): count wordy lines
+  return count >= 4 ? count : lines.filter(isWordy).length;
 }
 
 /** The song must keep (nearly) every sung line of the source. Claude must never drop lyrics to pass checks. */

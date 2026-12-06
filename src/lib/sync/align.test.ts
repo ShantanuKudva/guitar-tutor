@@ -279,8 +279,8 @@ describe("chord anchors and beat snap", () => {
     const words = sing([lyric], [10]);
     words[0] = { w: "A", start: 9.2, end: 9.4 }; // sung early, as pickups are
     const { sync, report } = alignSong(song, analysis(words, { tempo: 60 }));
-    // "thousand" at 10.4; C starts 4 slots (1 s at 60 bpm) into the line
-    expect(sync.lines[0].start).toBeCloseTo(10.4 - 1, 2);
+    // "thousand" at 10.4; C starts 4 slots (1 s at 60 bpm) into the line; less the 0.15 s lead
+    expect(sync.lines[0].start).toBeCloseTo(10.4 - 1 - 0.15, 2);
     expect(report.lines[0].chordAnchored).toBe(true);
     expect(report.lines[0].snapMs).toBeNull();
   });
@@ -295,22 +295,23 @@ describe("chord anchors and beat snap", () => {
     words[0] = { w: "A", start: 9.2, end: 9.4 };
     const { sync } = alignSong(song, analysis(words, { tempo: 60 }));
     const [l0, l1] = sync.lines;
-    // the bar starts under "thousand" (9.4); the singing starts on the pickup "A" (9.2, less the 0.15 s lead)
-    expect(l0.start).toBeCloseTo(9.4, 2);
+    // the bar starts under "thousand" (9.4, less the 0.15 s lead); the singing starts on the pickup "A"
+    // (9.2, less the same lead)
+    expect(l0.start).toBeCloseTo(9.25, 2);
     expect(l0.sung).toBeCloseTo(9.05, 2);
-    // chord on the first word: start is that word (14), the singing leads in by 0.15 s
-    expect(l1.start).toBe(14);
+    // chord on the first word: start is that word (14) less the lead; the singing starts there too
+    expect(l1.start).toBeCloseTo(13.85, 5);
     expect(l1.sung).toBeCloseTo(13.85, 2);
     for (const l of [l0, l1]) expect(l.sung!).toBeLessThanOrEqual(l.start);
   });
 
   it("clamps `sung` to the start when the start snaps earlier than the singing", () => {
     const song = makeSong([{ name: "Verse", lines: VERSE.slice(0, 2) }]);
-    // first word at 10 → 9.85 unsnapped; a beat at 9.6 pulls the start before the singing
-    const { sync } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [10, 14]), { beats: [9.6] }));
+    // first word at 10 → 9.85 unsnapped; a beat at 9.75 pulls the start before the singing
+    const { sync } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [10, 14]), { beats: [9.75] }));
     const l0 = sync.lines[0];
-    expect(l0.start).toBe(9.6);
-    expect(l0.sung).toBe(9.6);
+    expect(l0.start).toBe(9.75);
+    expect(l0.sung).toBe(9.75);
   });
 
   it("leaves `sung` out for instrumental lines and lines that weren't heard", () => {
@@ -333,40 +334,42 @@ describe("chord anchors and beat snap", () => {
   it("uses the chord word's time as the start when the chord is at pos 0", () => {
     const song = chordSong([{ lyric: VERSE[0], chords: [{ name: "G", pos: 0 }] }]);
     const { sync, report } = alignSong(song, analysis(sing([VERSE[0]], [7])));
-    expect(sync.lines[0].start).toBe(7);
+    // the chord word at 7, less the 0.15 s lead for Whisper's late word times
+    expect(sync.lines[0].start).toBeCloseTo(6.85, 5);
     expect(report.lines[0].chordAnchored).toBe(true);
   });
 
-  it("snaps to a beat within 0.35 s and reports by how much", () => {
+  it("snaps to a beat within 0.15 s and reports by how much", () => {
     const song = makeSong([{ name: "Verse", lines: VERSE.slice(0, 2) }]);
-    // starts 9.85 and 13.85; a beat at 10.0 is close to the first, none near the second
-    const { sync, report } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [10, 14]), { beats: [10.0, 15] }));
-    expect(sync.lines[0].start).toBe(10);
-    expect(report.lines[0].snapMs).toBe(150);
+    // starts 9.85 and 13.85; a beat at 9.95 is close to the first, none near the second
+    const { sync, report } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [10, 14]), { beats: [9.95, 15] }));
+    expect(sync.lines[0].start).toBe(9.95);
+    expect(report.lines[0].snapMs).toBe(100);
     expect(sync.lines[1].start).toBeCloseTo(13.85, 2);
     expect(report.lines[1].snapMs).toBeNull();
   });
 
   it("among close beats, keeps whole bars from the previous line", () => {
     const song = makeSong([{ name: "Verse", lines: VERSE.slice(0, 2) }]);
-    // At 60 bpm a bar is 4 s. Line 1 snaps to 4.0. Line 2 (unsnapped 8.05) has beats at 7.8 and 8.3, both
-    // 0.25 s away. 7.8 is 0.95 bars after line 1 (0.05 off a whole bar), 8.3 is 1.075 bars (0.075 off),
-    // so 7.8 wins.
-    const { sync, report } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [4.15, 8.2]), { beats: [4.0, 7.8, 8.3] }));
+    // At 60 bpm a bar is 4 s. Line 1 snaps to 4.0. Line 2 (unsnapped 8.05) has beats at 7.95 and 8.15, both
+    // 0.1 s away. 7.95 is 0.9875 bars after line 1 (0.0125 off a whole bar), 8.15 is 1.0375 bars (0.0375 off),
+    // so 7.95 wins.
+    const { sync, report } = alignSong(song, analysis(sing(VERSE.slice(0, 2), [4.15, 8.2]), { beats: [4.0, 7.95, 8.15] }));
     expect(sync.lines[0].start).toBe(4);
-    expect(sync.lines[1].start).toBe(7.8);
-    expect(report.lines[1].snapMs).toBe(-250);
+    expect(sync.lines[1].start).toBe(7.95);
+    expect(report.lines[1].snapMs).toBe(-100);
   });
 
   it("with double-time beats, snaps only to every other beat (the half that fits the lines)", () => {
     const song = makeSong([{ name: "Verse", lines: VERSE }]);
-    // 60 bpm song, tracker at 120: beats every 0.5 s, the real ones on whole seconds. Line 1 (unsnapped 4.3)
-    // is nearer the off-beat 4.5; the other lines sit on whole seconds, so the whole-second half wins.
+    // 60 bpm song, tracker at 120: beats every 0.5 s, the real ones on whole seconds. Line 1 (unsnapped 4.4)
+    // is near only the off-beat 4.5; the other lines sit on whole seconds, so the whole-second half wins and
+    // line 1 is left unsnapped rather than pulled onto the off-beat.
     const beats = Array.from({ length: 50 }, (_, i) => i * 0.5);
-    const { sync } = alignSong(song, analysis(sing(VERSE, [4.45, 8.15, 12.15, 16.15]), { tempo: 120, beats }));
-    expect(sync.lines.map((l) => l.start)).toEqual([4, 8, 12, 16]);
+    const { sync } = alignSong(song, analysis(sing(VERSE, [4.55, 8.15, 12.15, 16.15]), { tempo: 120, beats }));
+    expect(sync.lines.map((l) => +l.start.toFixed(2))).toEqual([4.4, 8, 12, 16]);
     // without double time every beat counts and line 1 takes the nearer 4.5
-    const plain = alignSong(song, analysis(sing(VERSE, [4.45, 8.15, 12.15, 16.15]), { tempo: 60, beats }));
+    const plain = alignSong(song, analysis(sing(VERSE, [4.55, 8.15, 12.15, 16.15]), { tempo: 60, beats }));
     expect(plain.sync.lines[0].start).toBe(4.5);
   });
 

@@ -20,8 +20,8 @@
  *    is anchored to the word under its first chord (`chords[0].pos`), not its first word; a sung pickup
  *    ("A thousand candles…" with the chord on "thousand") then doesn't drag the chord early. If that chord is at
  *    pos 0 or starts the line's slot range, start = the word's time; otherwise start = word time minus the
- *    slots from fromSlot to the chord's slot at the record's tempo. No lead is taken off a chord anchor.
- * 6. Beat snap: each anchored start moves to a beat from the beat tracker within ±0.35 s. When several are
+ *    slots from fromSlot to the chord's slot at the record's tempo, less the same short lead as line starts.
+ * 6. Beat snap: each anchored start moves to a beat from the beat tracker within ±0.15 s. When several are
  *    that close, it takes the one that makes the gap from the previous anchored line closest to a whole
  *    number of bars at the record's tempo. No beat that close: the start stays as it was. When the beat
  *    tracker runs at about twice the line tempo (double time), only every other beat is a real beat:
@@ -98,7 +98,8 @@ export type AlignOptions = {
 
 const WORD_GAP = 0.3;
 /** Beats this close (seconds) to an anchored start can take it. */
-const SNAP_WINDOW = 0.35;
+/** How far a start may move to reach a beat. Kept small: a wide window pulled starts a whole beat off. */
+const SNAP_WINDOW = 0.15;
 
 // ---------- words ----------
 
@@ -458,7 +459,8 @@ export function alignSong(song: Song, analysis: AlignInput, opts: AlignOptions =
     const t = pos === null ? undefined : found[a.li]?.times.get(pos);
     if (t === undefined) continue;
     const l = lines[a.li];
-    a.start = Math.max(0, pos === 0 || l.chordOffset === 0 ? t : t - l.chordOffset * recordSlotSec);
+    // Whisper's word times land a little after a sung word really starts: take the same lead off as for line starts
+    a.start = Math.max(0, (pos === 0 || l.chordOffset === 0 ? t : t - l.chordOffset * recordSlotSec) - lead);
     chordAnchored.add(a.li);
   }
 

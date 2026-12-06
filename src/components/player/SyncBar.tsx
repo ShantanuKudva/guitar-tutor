@@ -59,6 +59,7 @@ export function SyncBar({ player: p, song, vocals }: { player: PlayerState; song
           vocalsVolume={vocals.volume}
           setVocalsVolume={vocals.setVolume}
           vocalsEnabled={vocals.on && p.followSync}
+          bpm={song.meta.bpm}
         />
       ) : null}
       {p.syncSaving ? <span className="text-muted-foreground text-xs">Saving…</span> : null}

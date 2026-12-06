@@ -1,5 +1,7 @@
 "use client";
 
+import { getVocalsOffsetMs } from "@/lib/audio/engine";
+
 /*
  * The record's vocals (extracted by Auto-sync) played along with the app's guitar.
  * An HTMLAudioElement, not the Web Audio scheduler: it streams with Range requests and keeps pitch at
@@ -116,7 +118,8 @@ export function useVocals(p: PlayerState, options: VocalsOptions = {}): VocalsSt
         return;
       }
       const shouldPlay = clock.playing && !clock.countIn && clock.rec >= 0;
-      const target = Math.max(0, clock.rec);
+      // the user's by-ear offset (positive = vocals later), in record seconds
+      const target = Math.max(0, clock.rec - (getVocalsOffsetMs() / 1000) * clock.rate);
       if (!shouldPlay) {
         if (!a.paused) a.pause();
         setPlayingNow(false);

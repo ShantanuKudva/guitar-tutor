@@ -7,7 +7,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { Slider } from "@/components/ui/slider";
-import { getGuitarVolume, setGuitarVolume, subscribeGuitarVolume } from "@/lib/audio/engine";
+import { getGuitarVolume, getVocalsOffsetMs, setGuitarVolume, setVocalsOffsetMs, subscribeGuitarVolume } from "@/lib/audio/engine";
 
 const VOCALS_KEY = "gt-vocals-volume";
 const DEFAULT_VOCALS = 0.6;
@@ -25,12 +25,17 @@ export function MixControl({
   vocalsVolume,
   setVocalsVolume,
   vocalsEnabled,
+  bpm,
 }: {
   vocalsVolume: number;
   setVocalsVolume: (v: number) => void;
   vocalsEnabled: boolean;
+  /** Song tempo, for the one-beat nudge buttons. */
+  bpm?: number;
 }) {
+  const beatMs = bpm ? Math.round(60000 / bpm) : 0;
   const guitar = useSyncExternalStore(subscribeGuitarVolume, getGuitarVolume, () => 1);
+  const offset = useSyncExternalStore(subscribeGuitarVolume, getVocalsOffsetMs, () => 0);
 
   // load the saved vocals level once (the vocals hook owns the value; this only seeds it)
   useEffect(() => {
@@ -78,6 +83,50 @@ export function MixControl({
         />
         <span className="text-muted-foreground w-10 font-mono text-xs tabular-nums">{Math.round(vocalsVolume * 100)}%</span>
       </label>
+      <label className="inline-flex items-center gap-2" title="If the singing is ahead of the guitar, move this right. Behind, move it left.">
+        <span className="w-24">Vocals offset</span>
+        <Slider
+          aria-label="Vocals offset"
+          className="w-[120px]"
+          min={-2000}
+          max={2000}
+          step={10}
+          value={[offset]}
+          disabled={!vocalsEnabled}
+          onValueChange={([v]) => setVocalsOffsetMs(v)}
+        />
+        <span className="text-muted-foreground w-16 font-mono text-xs tabular-nums">
+          {offset > 0 ? "+" : ""}
+          {offset} ms
+        </span>
+      </label>
+      {beatMs ? (
+        <span className="inline-flex items-center gap-1">
+          <button
+            type="button"
+            className="border-border hover:bg-muted rounded-md border px-2 py-0.5 text-xs disabled:opacity-50"
+            disabled={!vocalsEnabled}
+            onClick={() => setVocalsOffsetMs(offset - beatMs)}
+            title="Move the singing one beat earlier"
+          >
+            −1 beat
+          </button>
+          <button
+            type="button"
+            className="border-border hover:bg-muted rounded-md border px-2 py-0.5 text-xs disabled:opacity-50"
+            disabled={!vocalsEnabled}
+            onClick={() => setVocalsOffsetMs(offset + beatMs)}
+            title="Move the singing one beat later"
+          >
+            +1 beat
+          </button>
+          {offset !== 0 ? (
+            <button type="button" className="text-muted-foreground px-1 text-xs underline" onClick={() => setVocalsOffsetMs(0)}>
+              Reset
+            </button>
+          ) : null}
+        </span>
+      ) : null}
     </div>
   );
 }
