@@ -16,7 +16,7 @@ vi.mock("soundfont-player", () => ({
   }),
 }));
 
-import { AudioEngine, planEvent } from "./engine";
+import { AudioEngine, planEvent, strumDirection } from "./engine";
 
 const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
 const node = () => ({ connect: vi.fn((n) => n), disconnect: vi.fn() });
@@ -94,4 +94,40 @@ describe("AudioEngine", () => {
     expect(() => engine.play([{ string: 0, midi: 64, when: 2, velocity: 1, detune: 0, slide: false }])).not.toThrow();
     failLoad = false;
   });
+
+describe("strumming", () => {
+  const chord = [0, 1, 2, 3, 4, 5].map((s) => ({ s, f: 0, slide: false })); // all six strings
+
+  it("down strokes on the beat roll low to high across all strings", () => {
+    const plan = planEvent(chord, 10, { slot: 0, capo: 0, dynGain: 1, natural: false });
+    expect(plan.map((n) => n.string)).toEqual([5, 4, 3, 2, 1, 0]);
+    for (let i = 1; i < plan.length; i++) expect(plan[i].when).toBeGreaterThan(plan[i - 1].when);
+    expect(plan[0].velocity).toBeGreaterThan(plan[5].velocity);
+  });
+
+  it("up strokes on the & roll high to low, catch only the top four strings and are softer", () => {
+    const down = planEvent(chord, 10, { slot: 0, capo: 0, dynGain: 1, natural: false });
+    const up = planEvent(chord, 10, { slot: 2, capo: 0, dynGain: 1, natural: false });
+    expect(up.map((n) => n.string)).toEqual([0, 1, 2, 3]);
+    expect(up[0].velocity).toBeLessThan(down[0].velocity);
+    expect(strumDirection(1)).toBe("up");
+    expect(strumDirection(4)).toBe("down");
+  });
+
+  it("strums quicker when loud than when soft", () => {
+    const loud = planEvent(chord, 10, { slot: 0, capo: 0, dynGain: 1.35, natural: false });
+    const soft = planEvent(chord, 10, { slot: 0, capo: 0, dynGain: 0.5, natural: false });
+    const width = (p: { when: number }[]) => p[p.length - 1].when - p[0].when;
+    expect(width(loud)).toBeLessThan(width(soft));
+    expect(width(loud)).toBeGreaterThan(0.01);
+    expect(width(soft)).toBeLessThan(0.04);
+  });
+
+  it("accents beat 1 over a backbeat over an offbeat", () => {
+    const v = (slot: number) => planEvent(chord, 10, { slot, capo: 0, dynGain: 1, natural: false })[0].velocity;
+    expect(v(0)).toBeGreaterThan(v(4));
+    expect(v(4)).toBeGreaterThan(v(8 + 0) - 1); // beat 3 is a plain down stroke
+    expect(v(4)).toBeGreaterThan(v(2));
+  });
+});
 });

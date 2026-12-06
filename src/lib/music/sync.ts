@@ -105,6 +105,14 @@ export function timelineLines(song: Song): TimelineLine[] {
 }
 
 /** Taps that point at real lines, in timeline order, keeping only starts that move forward in time. */
+const AD_LIB = /^(o+h+|wo+a*h*|ye+a+h*|hoo+h*|uh+|ah+|na+|la+|hey|ooh+|mm+|whoa+)$/i;
+
+/** A line made only of filler syllables (oh, yeah, woah, hooh…), with no real words to time it by. */
+export function isAdLib(lyric: string): boolean {
+  const words = lyric.toLowerCase().replace(/[^a-z\s']/g, " ").split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => AD_LIB.test(w));
+}
+
 export function usableTaps(song: Song, sync: SongSync): { tl: TimelineLine; start: number; index: number }[] {
   const lines = timelineLines(song);
   const index = new Map(lines.map((l, i) => [`${l.section}:${l.line}`, i]));
@@ -119,6 +127,9 @@ export function usableTaps(song: Song, sync: SongSync): { tl: TimelineLine; star
     // Instrumental lines have no words to hear, so their start is a guess (often where the singing stopped).
     // Let the music place them instead: skip them, except as the very first anchor.
     if (prev && hasLyrics && !lines[t.i].ref.lyric.trim()) continue;
+    // Ad-libs ("hooh yeah yeah", "woah oh") are heard unreliably and have no clear start: let the music
+    // place them too.
+    if (prev && hasLyrics && isAdLib(lines[t.i].ref.lyric)) continue;
     if (prev && (t.i === prev.index || t.start <= prev.start || lines[t.i].from <= prev.tl.from)) continue;
     out.push({ tl: lines[t.i], start: t.start, index: t.i });
   }

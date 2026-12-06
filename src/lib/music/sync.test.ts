@@ -134,7 +134,7 @@ describe("sync timing", () => {
       ...seedSong,
       sections: seedSong.sections.map((sec, si) => ({
         ...sec,
-        lines: sec.lines.map((l, li) => ({ ...l, lyric: si === 0 || (si === 2 && li === 1) ? "" : "la la la" })),
+        lines: sec.lines.map((l, li) => ({ ...l, lyric: si === 0 || (si === 2 && li === 1) ? "" : "walk the river road" })),
       })),
     };
     const t = buildSyncTiming(song, sync(STARTS));

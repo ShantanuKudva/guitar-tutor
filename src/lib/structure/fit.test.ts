@@ -215,13 +215,13 @@ describe("planStructure", () => {
     expect(report.lines[2].reason).toMatch(/this line's start in the sync looks off/);
   });
 
-  it("won't take a line below the bars its words need", () => {
+  it("follows the record even below the import's one-bar-per-8-words rule", () => {
+    // that rule only stops Claude squeezing lines while importing; here the record measures the line
     const words = "one two three four five six seven eight nine ten";
     const song = makeStructSong({ v: ["A", "B"] }, ["v", "v", "v"], [0, 1, 2].map((pass) => ({ pass, lyric: words, pos: [0, 20] })));
     const sync = syncFromBars(song, [2, 1, 2]);
-    const { song: out, report } = planStructure({ song, sync });
-    expect(out).toEqual(song);
-    expect(report.lines[1].reason).toMatch(/too short for its words/);
+    const { report } = planStructure({ song, sync });
+    expect(report.lines[1].action).toBe("remove");
   });
 
   it("makes synced playback need far fewer cuts and holds", () => {
@@ -263,5 +263,15 @@ describe("applyPassOps", () => {
     ]);
     expect(out.sections[0].lines[1]).toMatchObject({ toSlot: 16, chords: [{ name: "C", pos: 0 }] });
     strictOk(out);
+  });
+});
+
+describe("ad-lib lines", () => {
+  it("are recognised so they don't anchor the sync", async () => {
+    const { isAdLib } = await import("@/lib/music/sync");
+    expect(isAdLib("hooh yeah yeah.")).toBe(true);
+    expect(isAdLib("woah oh Woah wo-oh")).toBe(true);
+    expect(isAdLib("walk the river road")).toBe(false);
+    expect(isAdLib("")).toBe(false);
   });
 });

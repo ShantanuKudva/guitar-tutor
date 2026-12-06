@@ -45,21 +45,59 @@ export type PlanOptions = {
 };
 
 /** Timed notes for one tab event, low string first. Pure; see the file comment for what it adds. */
+/** Strum direction for a chord on 16th-note `slot`: downs on the beats and the 8th downbeats, ups on the "&" and 16th offbeats. */
+export function strumDirection(slot: number): "down" | "up" {
+  return slot % 2 === 1 || slot % 4 === 2 ? "up" : "down";
+}
+
+/**
+ * A chord of 3+ strings struck together is strummed like a hand would: down strokes roll low → high across all
+ * its strings, up strokes roll high → low and catch only the top four strings, softer. The strum is quicker
+ * and tighter when it's loud, looser when soft; the first strings hit a little harder than the last; beat 1
+ * and the backbeats (2 and 4) are accented. Two-string and single notes are picked as before.
+ */
 export function planEvent(notes: readonly TabNote[], at: number, opts: PlanOptions): PlannedNote[] {
   const { slot, capo, dynGain, natural, open = OPEN_MIDI, random = Math.random } = opts;
   const rnd = (a: number) => (random() * 2 - 1) * a;
   const base = at + (natural ? 0.004 + rnd(0.009) : 0);
   // a tied note keeps ringing from the previous one, so it isn't picked again
-  const ordered = notes.filter((n) => !n.tie).sort((x, y) => y.s - x.s); // low string first
+  const picked = notes.filter((n) => !n.tie);
+  const strum = picked.length >= 3;
+
+  if (!strum) {
+    const ordered = [...picked].sort((x, y) => y.s - x.s); // low string first
+    return ordered.map((n, i) => {
+      const roll = ordered.length > 1 ? i * (natural ? 0.011 + random() * 0.006 : 0.008) : 0;
+      const v = velocityFor(slot, n.s);
+      return {
+        string: n.s,
+        midi: midiFor(n.s, n.f, capo, open),
+        when: Math.max(0, base + roll),
+        // a muted (x) note is a soft, short thud rather than a ringing pitch
+        velocity: (natural ? v * (1 + rnd(0.09)) : v) * dynGain * (n.mute ? 0.35 : 1),
+        detune: natural ? rnd(4) : 0,
+        slide: n.slide,
+      };
+    });
+  }
+
+  const dir = strumDirection(slot);
+  // down: low string first (5 = low E); up: high string first, top four strings only
+  const ordered =
+    dir === "down" ? [...picked].sort((x, y) => y.s - x.s) : [...picked].sort((x, y) => x.s - y.s).filter((n) => n.s <= 3);
+  const accent = slot % 16 === 0 ? 1.15 : slot % 8 === 4 ? 1.07 : slot % 4 === 0 ? 1 : 0.92;
+  const stroke = (dir === "down" ? 1 : 0.72) * accent * (natural ? 1 + rnd(0.08) : 1);
+  // total time across the strings: ~16 ms for a hard stroke, up to ~32 ms for a soft one
+  const spread = Math.max(0.012, 0.04 - 0.02 * Math.min(1.2, stroke * dynGain)) * (natural ? 1 + rnd(0.2) : 1);
+  const gap = ordered.length > 1 ? spread / (ordered.length - 1) : 0;
   return ordered.map((n, i) => {
-    const roll = ordered.length > 1 ? i * (natural ? 0.011 + random() * 0.006 : 0.008) : 0;
-    const v = velocityFor(slot, n.s);
+    const taper = 1 - 0.05 * i; // the pick loses a little energy as it crosses the strings
+    const jitter = natural ? rnd(gap * 0.25) : 0;
     return {
       string: n.s,
       midi: midiFor(n.s, n.f, capo, open),
-      when: Math.max(0, base + roll),
-      // a muted (x) note is a soft, short thud rather than a ringing pitch
-      velocity: (natural ? v * (1 + rnd(0.09)) : v) * dynGain * (n.mute ? 0.35 : 1),
+      when: Math.max(0, base + i * gap + (i > 0 ? jitter : 0)),
+      velocity: stroke * taper * dynGain * (n.mute ? 0.35 : 1),
       detune: natural ? rnd(4) : 0,
       slide: n.slide,
     };

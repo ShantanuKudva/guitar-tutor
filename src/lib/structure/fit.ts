@@ -420,7 +420,9 @@ export function barsToRepeat(riff: Riff, line: Line, n: number): { from: number;
 /** Strict validation problems of a song, as a set (to tell new problems from ones the song already had). */
 function strictErrors(song: Song): Set<string> {
   const r = validateSong(song, { strict: true });
-  return new Set(r.ok ? [] : r.errors);
+  // The import rule "about one bar per 8 sung words" only stops Claude squeezing lines while importing.
+  // Here the record is the measure of how long a line lasts, so that rule doesn't block a fit.
+  return new Set(r.ok ? [] : r.errors.filter((e) => !/a lyric line of \d+ words gets only/.test(e)));
 }
 
 export type StructurePlan = { song: Song; report: StructureReport; segments: Segment[] };
