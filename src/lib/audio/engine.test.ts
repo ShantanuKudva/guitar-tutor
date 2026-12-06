@@ -16,7 +16,9 @@ vi.mock("soundfont-player", () => ({
   }),
 }));
 
-import { AudioEngine, planEvent, strumDirection } from "./engine";
+import { AudioEngine, planBend, planEvent, strumDirection } from "./engine";
+import { FOUR_FOUR, secondsPerTick } from "@/lib/music/meter";
+import { parseRiff } from "@/lib/music/tab";
 
 const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn() });
 const node = () => ({ connect: vi.fn((n) => n), disconnect: vi.fn() });
@@ -56,9 +58,37 @@ describe("planEvent", () => {
     expect(plan.every((n) => n.detune === 0)).toBe(true);
   });
 
+  it("plans a bend as a pitch glide: up 30 ms after the pick, released at 60% of the note", () => {
+    const spt = secondsPerTick(60); // 1/24 s per tick
+    const [n] = planEvent([{ s: 2, f: 7, slide: false, bend: { amount: 2, release: true } }], 10, {
+      slot: 0,
+      capo: 0,
+      dynGain: 1,
+      natural: false,
+      secPerTick: spt,
+      span: 48, // two beats until the next note: 2 s
+    });
+    expect(n.midi).toBe(62); // G string fret 7 = D; the bend raises it in the engine, not here
+    expect(n.bend).toEqual({ semitones: 2, upAt: 10.03, glide: 0.12, downAt: 10 + 1.2 });
+    // a bend without release just goes up; a note's own duration wins over the gap to the next note
+    const [held] = planEvent([{ s: 1, f: 8, slide: false, bend: { amount: 1 }, duration: 6 }], 0, {
+      slot: 0,
+      capo: 0,
+      dynGain: 1,
+      natural: false,
+      secPerTick: spt,
+      span: 96,
+    });
+    expect(held.bend).toEqual({ semitones: 1, upAt: 0.03, glide: 0.0625 });
+    expect(planBend({ amount: 0.5, release: true }, 1, 0.1)).toEqual({ semitones: 0.5, upAt: 1.03, glide: 0.04, downAt: 1.15 });
+    // muted notes never bend, and plain notes carry no bend
+    expect(planEvent([{ s: 1, f: 8, slide: false, mute: true, bend: { amount: 1 } }], 0, { slot: 0, capo: 0, dynGain: 1, natural: false })[0].bend).toBeUndefined();
+    expect(planEvent([{ s: 1, f: 8, slide: false }], 0, { slot: 0, capo: 0, dynGain: 1, natural: false })[0].bend).toBeUndefined();
+  });
+
   it("Natural feel nudges timing, velocity and tuning within bounds", () => {
     for (let i = 0; i < 50; i++) {
-      const [n] = planEvent([notes[0]], 10, { slot: 4, capo: 0, dynGain: 1, natural: true });
+      const [n] = planEvent([notes[0]], 10, { slot: 24, capo: 0, dynGain: 1, natural: true });
       expect(n.when).toBeGreaterThanOrEqual(10 - 0.006);
       expect(n.when).toBeLessThanOrEqual(10 + 0.014);
       expect(n.velocity).toBeGreaterThanOrEqual(0.9);
@@ -95,6 +125,18 @@ describe("AudioEngine", () => {
     failLoad = false;
   });
 
+  it("bends a picked note with the slide glide: up after the attack, back down on release", async () => {
+    nodes.length = 0;
+    const engine = new AudioEngine(fakeContext);
+    await engine.load();
+    const bend = { semitones: 2, upAt: 2.03, glide: 0.1, downAt: 2.4 };
+    engine.play([{ string: 2, midi: 62, when: 2, velocity: 1, detune: 0, slide: false, bend }]);
+    expect(nodes).toHaveLength(1);
+    const up = Math.pow(2, 2 / 12);
+    expect(nodes[0].ramp).toHaveBeenNthCalledWith(1, up, 2.03 + 0.1);
+    expect(nodes[0].ramp).toHaveBeenNthCalledWith(2, 1, 2.4 + 0.1);
+  });
+
 describe("strumming", () => {
   const chord = [0, 1, 2, 3, 4, 5].map((s) => ({ s, f: 0, slide: false })); // all six strings
 
@@ -107,11 +149,39 @@ describe("strumming", () => {
 
   it("up strokes on the & roll high to low, catch only the top four strings and are softer", () => {
     const down = planEvent(chord, 10, { slot: 0, capo: 0, dynGain: 1, natural: false });
-    const up = planEvent(chord, 10, { slot: 2, capo: 0, dynGain: 1, natural: false });
+    const up = planEvent(chord, 10, { slot: 12, capo: 0, dynGain: 1, natural: false });
     expect(up.map((n) => n.string)).toEqual([0, 1, 2, 3]);
     expect(up[0].velocity).toBeLessThan(down[0].velocity);
-    expect(strumDirection(1)).toBe("up");
-    expect(strumDirection(4)).toBe("down");
+    expect(strumDirection(6)).toBe("up");
+    expect(strumDirection(24)).toBe("down");
+  });
+
+  it("strums triplets from their place in the beat: a swung pair is down-up, a full triplet down-up-down", () => {
+    // swing: beat and "let"
+    expect([0, 16, 24, 40].map((t) => strumDirection(t))).toEqual(["down", "up", "down", "up"]);
+    // a full triplet: the "let" turns into a down stroke
+    expect([0, 8, 16].map((t) => strumDirection(t, FOUR_FOUR, true))).toEqual(["down", "up", "down"]);
+    // 6/8: each dotted beat's three eighths go down-up-down, 16ths between are ups
+    const six = { beats: 6, unit: 8 };
+    expect([0, 12, 24, 36, 48, 60].map((t) => strumDirection(t, six))).toEqual(["down", "up", "down", "down", "up", "down"]);
+    expect(strumDirection(6, six)).toBe("up");
+    // planEvent takes parseRiff's direction when it is given
+    const up = planEvent(chord, 10, { slot: 16, capo: 0, dynGain: 1, natural: false });
+    expect(up.map((n) => n.string)).toEqual([0, 1, 2, 3]);
+    const down = planEvent(chord, 10, { slot: 16, capo: 0, dynGain: 1, natural: false, dir: "down" });
+    expect(down.map((n) => n.string)).toEqual([5, 4, 3, 2, 1, 0]);
+  });
+
+  it("parseRiff works out triplet strums for each event", () => {
+    const riff = {
+      id: "t",
+      name: "t",
+      length: 96,
+      chords: [{ name: "E", slot: 0 }],
+      // beat 1: a full triplet; beat 2: swung pair
+      notes: [0, 8, 16, 24, 40].flatMap((slot) => [0, 1, 2].map((string) => ({ slot, string, fret: 0 }))),
+    };
+    expect(parseRiff(riff).events.map((e) => e.dir)).toEqual(["down", "up", "down", "down", "up"]);
   });
 
   it("strums quicker when loud than when soft", () => {
@@ -125,9 +195,16 @@ describe("strumming", () => {
 
   it("accents beat 1 over a backbeat over an offbeat", () => {
     const v = (slot: number) => planEvent(chord, 10, { slot, capo: 0, dynGain: 1, natural: false })[0].velocity;
-    expect(v(0)).toBeGreaterThan(v(4));
-    expect(v(4)).toBeGreaterThan(v(8 + 0) - 1); // beat 3 is a plain down stroke
-    expect(v(4)).toBeGreaterThan(v(2));
+    expect(v(0)).toBeGreaterThan(v(24));
+    expect(v(24)).toBeGreaterThan(v(48)); // beat 3 is a plain down stroke
+    expect(v(24)).toBeGreaterThan(v(12));
+  });
+
+  it("accents the bar start and the pulses in 6/8, with no backbeat", () => {
+    const six = { beats: 6, unit: 8 } as const;
+    const v = (slot: number) => planEvent(chord, 10, { slot, capo: 0, dynGain: 1, natural: false, meter: six })[0].velocity;
+    expect(v(0)).toBeGreaterThan(v(36));
+    expect(v(36)).toBeGreaterThan(v(48) * 0.99); // 48 is an up stroke: softer
   });
 });
 });

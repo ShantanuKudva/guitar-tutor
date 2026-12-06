@@ -2,19 +2,20 @@
 
 /*
  * Tab strip with chord labels and a cursor (port of drawTab() in catalogue/pages/play.html). The text is
- * drawn from the riff's notes by renderTab(): one column per 16th-note slot, wider where a two-digit fret
- * needs it. The cursor covers the current slot's column. Click any column to jump to that slot.
+ * drawn from the riff's notes by renderTab() in the riff's meter: each beat at the finest subdivision used
+ * in it (16ths, triplets, 32nds), "|" between bars, wider where a two-digit fret or a bend needs it. The
+ * cursor covers the current tick's column. Click any column to jump to that tick.
  */
 
 import { useEffect, useMemo, useRef } from "react";
 import type { ParsedRiff } from "@/lib/music/tab";
-import { renderTab } from "@/lib/music/render";
+import { renderTab, type RenderedTab } from "@/lib/music/render";
 import { STRING_NAMES } from "@/lib/music/notes";
 import { cn } from "@/lib/utils";
 
 export type TabViewProps = {
   parsed: ParsedRiff;
-  /** Slot of the current event (null = no cursor). */
+  /** Tick of the current event (null = no cursor). */
   activeSlot: number | null;
   /** Also highlight the character before the slot's column (the "/" of a slide). */
   slide?: boolean;
@@ -22,22 +23,26 @@ export type TabViewProps = {
   className?: string;
 };
 
-const isNoteChar = (ch: string) => (ch >= "0" && ch <= "9") || ch === "x" || ch === "(" || ch === ")";
+const isNoteChar = (ch: string) =>
+  (ch >= "0" && ch <= "9") || ch === "x" || ch === "(" || ch === ")" || ch === "b" || ch === "r";
 
-/** Character columns under the cursor for a slot: its column, plus the one before it for a slide. */
-export function activeCols(start: readonly number[], widths: readonly number[], slot: number | null, slide = false): Set<number> {
+/** Character columns under the cursor for a tick: its column, plus the one before it for a slide. */
+export function activeCols(tab: Pick<RenderedTab, "start" | "widths" | "ticks">, tick: number | null, slide = false): Set<number> {
   const out = new Set<number>();
-  if (slot == null || start[slot] === undefined) return out;
-  for (let i = 0; i < widths[slot]; i++) out.add(start[slot] + i);
-  if (slide) out.add(start[slot] - 1);
+  if (tick == null) return out;
+  const k = tab.ticks.indexOf(tick);
+  if (k < 0) return out;
+  for (let i = 0; i < tab.widths[k]; i++) out.add(tab.start[k] + i);
+  if (slide) out.add(tab.start[k] - 1);
   return out;
 }
 
 export function TabView({ parsed, activeSlot, slide = false, onSeek, className }: TabViewProps) {
   const box = useRef<HTMLDivElement>(null);
-  const tab = useMemo(() => renderTab(parsed.riff), [parsed]);
-  const on = activeCols(tab.start, tab.widths, activeSlot, slide);
-  const cursorCol = activeSlot != null ? tab.start[activeSlot] : undefined;
+  const tab = useMemo(() => renderTab({ ...parsed.riff, timeSignature: parsed.meter }), [parsed]);
+  const on = activeCols(tab, activeSlot, slide);
+  const k = activeSlot != null ? tab.ticks.indexOf(activeSlot) : -1;
+  const cursorCol = k >= 0 ? tab.start[k] : undefined;
 
   // Keep the cursor in view (horizontal scroll only).
   useEffect(() => {

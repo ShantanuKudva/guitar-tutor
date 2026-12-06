@@ -4,6 +4,11 @@
  * Player state and scheduler for the Play view (port of the transport in catalogue/pages/play.html).
  * Notes are scheduled on the audio clock one event ahead; the screen follows with setTimeout.
  * The scheduler only reads refs, so tempo/sound/loop changes apply from the next scheduled event.
+ *
+ * Time is in ticks (24 per quarter note): one tick lasts 60 / bpm / 24 seconds, where bpm counts quarter
+ * notes in every meter. The metronome clicks each pulse of the riff's meter (the dotted quarter in 6/8,
+ * 9/8 and 12/8), accented on bar starts, and the count-in is one bar of pulses (two when a bar has fewer
+ * than three).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -12,6 +17,17 @@ import type { ParsedRiff, TabEvent, TabNote } from "@/lib/music/tab";
 import { parseSongRiffs, lineAt, type LineRef } from "@/lib/music/timeline";
 import { fitWindow, toPhysical, NECK_FRETS, type FretWindow } from "@/lib/music/window";
 import { dynamicGain } from "@/lib/music/dynamics";
+import {
+  clickTicks,
+  countAt,
+  isCompound,
+  pulseBpm,
+  pulseTicks,
+  pulsesPerBar,
+  quarterBpm,
+  secondsPerTick,
+  type TimeSignature,
+} from "@/lib/music/meter";
 import { tuningToOpenMidi } from "@/lib/music/notes";
 import { AudioEngine, planEvent, type PlayerEngine, type SoundStatus } from "@/lib/audio/engine";
 
@@ -48,10 +64,16 @@ export type PlayerState = {
   nextChord: string;
   dynamic: Dynamic;
   line: LineRef | null;
+  /** Bar inside the current riff, counted in the riff's meter. */
   bar: number;
+  /** Count inside the bar: quarter beats in 4/4, eighths in 6/8 and 7/8 (see countAt). */
   beat: number;
-  /** "", " e", " &", " a" */
+  /** "", " e", " &", " a", " trip", " let" */
   sub: string;
+  /** The current riff's meter. */
+  meter: TimeSignature;
+  /** In compound meters, the dotted-quarter pulse tempo for the current bpm (bpm × 2/3 in x/8); otherwise null. */
+  pulse: number | null;
   /** TAB-fret window the board covers, and the same in REAL frets. */
   window: FretWindow;
   physWindow: FretWindow;
@@ -84,7 +106,7 @@ export type PlayerState = {
   setCountIn(v: boolean): void;
   loop: boolean;
   setLoop(v: boolean): void;
-  /** null = no count-in showing; 0 = overlay up, nothing counted yet; 1–4 = beat. */
+  /** null = no count-in showing; 0 = overlay up, nothing counted yet; 1–N = pulse of the count-in. */
   countBeat: number | null;
   soundStatus: SoundStatus;
 };
@@ -145,6 +167,10 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     nextAt: 0,
     countStart: 0,
     countEnd: 0,
+    /** Clicks in the current count-in. */
+    countN: 4,
+    /** Seconds per count-in click at the tempo it started with. */
+    countPulse: 0.5,
     retimeTimer: null as ReturnType<typeof setTimeout> | null,
     retimeFrom: null as number | null,
     timers: [] as ReturnType<typeof setTimeout>[],
@@ -168,7 +194,7 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     const s = r.current;
     return s.part === "song" ? (s.song.arrangement[pass]?.dynamic ?? "mf") : riffDynamic(s.song, s.part);
   };
-  const slotSec = () => 60 / r.current.bpm / 4;
+  const tickSec = () => secondsPerTick(r.current.bpm);
   const later = (fn: () => void, sec: number) => {
     r.current.timers.push(setTimeout(fn, Math.max(0, sec * 1000)));
   };
@@ -189,9 +215,16 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
   const soundEvent = (ev: TabEvent | undefined, at: number, pass: number) => {
     const s = r.current;
     if (!engine || !ev || (s.sound !== "both" && s.sound !== "notes")) return;
+    const riff = riffOf(pass);
+    const idx = riff ? riff.events.indexOf(ev) : -1;
+    const nextSlot = riff && idx >= 0 ? (riff.events[idx + 1]?.slot ?? riff.total) : ev.slot + 24;
     engine.play(
       planEvent(ev.notes, at, {
         slot: ev.slot,
+        meter: riff?.meter,
+        dir: ev.dir,
+        secPerTick: tickSec(),
+        span: Math.max(1, nextSlot - ev.slot),
         capo: s.capo,
         dynGain: dynamicGain(dynOf(pass)),
         natural: s.natural,
@@ -200,11 +233,11 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     );
   };
 
-  // metronome clicks for every beat in [fromSlot, toSlot); `at` is the audio time of fromSlot
-  const clicksBetween = (fromSlot: number, toSlot: number, at: number) => {
+  // metronome clicks for every pulse in ticks [from, to) of `riff`; `at` is the audio time of `from`
+  const clicksBetween = (riff: ParsedRiff, from: number, to: number, at: number) => {
     const s = r.current;
     if (!engine || (s.sound !== "both" && s.sound !== "click")) return;
-    for (let k = Math.ceil(fromSlot / 4) * 4; k < toSlot; k += 4) engine.click(k % 16 === 0, at + (k - fromSlot) * slotSec());
+    for (const c of clickTicks(from, to, riff.meter)) engine.click(c.accent, at + (c.tick - from) * tickSec());
   };
 
   const stop = () => {
@@ -229,14 +262,14 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     if (!riff || !ev) return stop();
     let nPass = pass;
     let nIdx = idx + 1;
-    let slots: number;
+    let ticks: number;
     if (nIdx >= riff.events.length) {
       nIdx = 0;
       nPass = pass + 1;
-      clicksBetween(ev.slot, riff.total, s.nextAt);
+      clicksBetween(riff, ev.slot, riff.total, s.nextAt);
       if (nPass >= passCount()) {
         if (!s.loop) {
-          later(stop, s.nextAt - engine.now() + (riff.total - ev.slot) * slotSec());
+          later(stop, s.nextAt - engine.now() + (riff.total - ev.slot) * tickSec());
           return;
         }
         nPass = 0;
@@ -244,14 +277,14 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
       const nr = riffOf(nPass);
       const first = nr?.events[0];
       if (!nr || !first) return stop();
-      clicksBetween(0, first.slot, s.nextAt + (riff.total - ev.slot) * slotSec());
-      slots = riff.total - ev.slot + first.slot;
+      clicksBetween(nr, 0, first.slot, s.nextAt + (riff.total - ev.slot) * tickSec());
+      ticks = riff.total - ev.slot + first.slot;
     } else {
-      slots = riff.events[nIdx].slot - ev.slot;
-      clicksBetween(ev.slot, riff.events[nIdx].slot, s.nextAt);
+      ticks = riff.events[nIdx].slot - ev.slot;
+      clicksBetween(riff, ev.slot, riff.events[nIdx].slot, s.nextAt);
     }
     // never schedule into the past (e.g. right after a tempo change), or notes bunch up and fire at once
-    const at = Math.max(s.nextAt + slots * slotSec(), engine.now() + 0.02);
+    const at = Math.max(s.nextAt + ticks * tickSec(), engine.now() + 0.02);
     soundEvent(riffOf(nPass)?.events[nIdx], at, nPass);
     later(() => {
       if (!s.playing) return;
@@ -269,29 +302,35 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     s.playing = true;
     setPlaying(true);
     const now = engine.now();
-    startAt(now + 0.08, s.countIn ? 0 : 4);
+    const n = pulsesPerBar(riff.meter);
+    s.countN = n < 3 ? n * 2 : n;
+    startAt(now + 0.08, s.countIn ? 0 : s.countN);
   };
 
   /**
-   * Count in from beat `fromBeat` (0–3; 4 = no count-in), first click at audio time `first`, then start the
-   * current event on the next beat. Used by play and when the tempo changes during the count-in.
+   * Count in from pulse `fromBeat` (0 to countN − 1; countN = no count-in), first click at audio time `first`,
+   * then start the current event on the next pulse. Used by play and when the tempo changes during the
+   * count-in. The pulse is the riff meter's click (the dotted quarter in compound meters).
    */
   const startAt = (first: number, fromBeat: number) => {
     const s = r.current;
     if (!engine) return;
     const riff = riffOf(s.pos.pass);
     if (!riff) return;
-    const beat = 60 / s.bpm;
+    const beat = pulseTicks(riff.meter) * tickSec();
+    const n = s.countN;
+    const perBar = pulsesPerBar(riff.meter);
     const now = engine.now();
     let t0 = first;
-    if (fromBeat < 4) {
+    if (fromBeat < n) {
       if (fromBeat === 0) setCountBeat(0);
-      for (let i = fromBeat; i < 4; i++) {
+      for (let i = fromBeat; i < n; i++) {
         const at = first + (i - fromBeat) * beat;
-        if (s.sound !== "off") engine.click(i === 0, at);
+        if (s.sound !== "off") engine.click(i % perBar === 0, at);
         later(() => s.playing && setCountBeat(i + 1), at - now);
       }
-      t0 = first + (4 - fromBeat) * beat;
+      t0 = first + (n - fromBeat) * beat;
+      s.countPulse = beat;
       s.countStart = first - fromBeat * beat;
       s.countEnd = t0;
       later(() => setCountBeat(null), t0 - now);
@@ -329,8 +368,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     const now = engine.now();
     if (now < s.countEnd) {
       // in the count-in: keep the beats already heard, play the rest at the new tempo
-      const oldBeat = 60 / oldBpm;
-      const heard = Math.min(4, Math.max(0, Math.floor((now - s.countStart) / oldBeat) + 1));
+      const oldBeat = s.countPulse;
+      const heard = Math.min(s.countN, Math.max(0, Math.floor((now - s.countStart) / oldBeat) + 1));
       const nextOld = s.countStart + heard * oldBeat;
       const gap = Math.max(0.03, (nextOld - now) * (oldBpm / s.bpm));
       startAt(now + gap, heard);
@@ -439,7 +478,12 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     }
     setTapPulse(true);
     setTimeout(() => setTapPulse(false), 90);
-    if (s.taps.length >= 2) setBpm(60000 / ((s.taps[s.taps.length - 1] - s.taps[0]) / (s.taps.length - 1)));
+    if (s.taps.length >= 2) {
+      // taps follow the metronome's pulse: in compound meters that is the dotted quarter
+      const tapped = 60000 / ((s.taps[s.taps.length - 1] - s.taps[0]) / (s.taps.length - 1));
+      const meter = riffOf(s.pos.pass)?.meter;
+      setBpm(meter && isCompound(meter) ? quarterBpm(tapped, meter) : tapped);
+    }
     setTapCount(s.taps.length);
     clearTimeout(s.tapTimer);
     s.tapTimer = setTimeout(() => setTapCount(0), TAP_WINDOW_MS);
@@ -491,9 +535,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
       : (riff.riff.chords[0]?.name ?? chord);
   const dynamic: Dynamic = part === "song" ? (song.arrangement[pos.pass]?.dynamic ?? "mf") : riffDynamic(song, part);
   const line = part === "song" ? lineAt(song, pos.pass, event.slot) : null;
-  const bar = Math.floor(event.slot / 16) + 1;
-  const beat = Math.floor((event.slot % 16) / 4) + 1;
-  const sub = ["", " e", " &", " a"][event.slot % 4];
+  const { bar, beat, sub } = countAt(event.slot, riff.meter);
+  const pulse = isCompound(riff.meter) ? Math.round(pulseBpm(bpm, riff.meter)) : null;
   const auto = fitWindow(riff, event.notes, winStart);
   const win: FretWindow = manualStart != null ? { start: manualStart, frets: auto.frets } : auto;
 
@@ -522,6 +565,8 @@ export function usePlayer(song: Song, options: PlayerOptions = {}): PlayerState 
     bar,
     beat,
     sub,
+    meter: riff.meter,
+    pulse,
     window: win,
     physWindow: toPhysical(win, capo),
     windowMovedByHand: manualStart != null,

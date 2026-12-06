@@ -13,11 +13,11 @@ describe("timeline", () => {
   });
 
   it("finds the lyric line for a pass and slot", () => {
-    expect(lineAt(seedSong, 0, 10)).toEqual({ sectionIndex: 0, lineIndex: 0 });
-    expect(lineAt(seedSong, 1, 31)).toEqual({ sectionIndex: 1, lineIndex: 0 });
-    expect(lineAt(seedSong, 1, 32)).toEqual({ sectionIndex: 1, lineIndex: 1 });
-    expect(lineAt(seedSong, 6, 40)).toEqual({ sectionIndex: 2, lineIndex: 4 });
-    expect(lineAt(seedSong, 4, 16)).toBeNull();
+    expect(lineAt(seedSong, 0, 60)).toEqual({ sectionIndex: 0, lineIndex: 0 });
+    expect(lineAt(seedSong, 1, 191)).toEqual({ sectionIndex: 1, lineIndex: 0 });
+    expect(lineAt(seedSong, 1, 192)).toEqual({ sectionIndex: 1, lineIndex: 1 });
+    expect(lineAt(seedSong, 6, 240)).toEqual({ sectionIndex: 2, lineIndex: 4 });
+    expect(lineAt(seedSong, 4, 96)).toBeNull();
     expect(lineAt(seedSong, 99, 0)).toBeNull();
   });
 

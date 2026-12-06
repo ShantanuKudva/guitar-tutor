@@ -1,5 +1,6 @@
 // Server-only: Guitar Pro / MusicXML import. Parses the file with alphaTab and converts the score to a
-// song.json whose notes sit on 16th-note slots. No Claude call for the music.
+// song.json (format v3) whose notes sit on ticks, 24 per quarter note, in each bar's own time signature.
+// Triplets and other tuplets on that grid are exact; only finer values are rounded. No Claude call for the music.
 import * as alphaTab from "@coderline/alphatab";
 import type { model } from "@coderline/alphatab";
 import {
@@ -14,7 +15,9 @@ import {
   type Riff,
   type Section,
   type Song,
+  type TimeSignature,
 } from "@/lib/song/schema";
+import { barTicks as meterBarTicks, meterLabel, nearestBend, TICKS_PER_16TH } from "@/lib/music/meter";
 
 type Score = model.Score;
 type Track = model.Track;
@@ -32,9 +35,9 @@ export function isScoreFile(fileName: string): boolean {
 
 export class ScoreImportError extends Error {}
 
-/** MIDI ticks per quarter note in alphaTab; a 16th note is a quarter of that. */
-const TICKS_PER_QUARTER = 960;
-const TICKS_PER_SLOT = TICKS_PER_QUARTER / 4;
+/** MIDI ticks per quarter note in alphaTab; the song uses 24, so one song tick is 40 alphaTab ticks. */
+const MIDI_TICKS_PER_QUARTER = 960;
+const MIDI_PER_TICK = MIDI_TICKS_PER_QUARTER / 24;
 /** Bars per riff when the file has no section markers (and the longest stretch of a section per riff). */
 export const BARS_PER_RIFF = 4;
 /** Arrangement passes per section when the file has no section markers. */
@@ -67,12 +70,13 @@ export function loadScore(bytes: Uint8Array): Score {
 /* ------------------------------------------------------------ small, tested helpers */
 
 /**
- * 16th-note slots for a written duration. whole = 16, half = 8, quarter = 4, eighth = 2, 16th = 1; each dot
- * adds half of the previous value; a tuplet scales by denominator / numerator (a triplet eighth is 4/3).
- * The result can be fractional (triplets, 32nds); the importer rounds note positions to whole slots.
+ * Song ticks (24 per quarter) for a written duration. whole = 96, half = 48, quarter = 24, eighth = 12,
+ * 16th = 6, 32nd = 3; each dot adds half of the previous value; a tuplet scales by denominator / numerator
+ * (a triplet eighth is 8, a triplet 16th 4). Only values finer than the grid come out fractional (a 64th is
+ * 1.5, a quintuplet 16th 4.8); the importer rounds those positions to the nearest tick.
  */
-export function durationToSlots(duration: number, dots = 0, tupletNumerator = -1, tupletDenominator = -1): number {
-  const base = duration > 0 ? 16 / duration : 16 * -duration; // DoubleWhole = -2, QuadrupleWhole = -4
+export function durationToTicks(duration: number, dots = 0, tupletNumerator = -1, tupletDenominator = -1): number {
+  const base = duration > 0 ? 96 / duration : 96 * -duration; // DoubleWhole = -2, QuadrupleWhole = -4
   let total = base;
   let add = base;
   for (let i = 0; i < dots; i++) {
@@ -83,9 +87,36 @@ export function durationToSlots(duration: number, dots = 0, tupletNumerator = -1
   return total;
 }
 
-/** Slots in a bar: numerator × 16 / denominator. 4/4 = 16, 3/4 = 12, 6/8 = 12. Rounded when not whole. */
-export function barSlots(numerator: number, denominator: number): number {
-  return Math.max(1, Math.round((numerator * 16) / denominator));
+const UNITS = [1, 2, 4, 8, 16] as const;
+
+/**
+ * The song meter for a bar's time signature. Units the format doesn't have (32nds, 64ths, odd values) are
+ * rewritten over 16 with the beat count rounded, so the bar stays a whole number of ticks.
+ */
+export function meterFor(numerator: number, denominator: number): TimeSignature {
+  const unit = UNITS.find((u) => u === denominator);
+  if (unit) return { beats: Math.max(1, Math.min(64, numerator)), unit };
+  return { beats: Math.max(1, Math.min(64, Math.round((numerator * 16) / denominator))), unit: 16 };
+}
+
+/** Ticks in a bar: numerator × 96 / denominator. 4/4 = 96, 3/4 = 72, 6/8 = 72, 7/8 = 84, 12/8 = 144. */
+export function barTicks(numerator: number, denominator: number): number {
+  return meterBarTicks(meterFor(numerator, denominator));
+}
+
+/**
+ * Bend points (alphaTab: value in quarter tones, offset 0–60 along the note) → the song's bend: the highest
+ * point in semitones, snapped to 0.5, 1, 1.5 or 2, and `release` when the bend comes back down at the end.
+ * null for no bend or a bend that never rises.
+ */
+export function bendFromPoints(points: readonly { offset: number; value: number }[] | null | undefined): SongNote["bend"] | null {
+  if (!points || points.length < 2) return null;
+  const top = Math.max(...points.map((p) => p.value));
+  if (top <= 0) return null;
+  const sorted = [...points].sort((a, b) => a.offset - b.offset);
+  const release = sorted[sorted.length - 1].value < top;
+  const amount = nearestBend(top / 2);
+  return release ? { amount, release: true } : { amount };
 }
 
 /** alphaTab DynamicValue (PPP = 0 … FFF = 7, PPPP.. = 8–10, FFFF.. = 11–13, accents 14+) → song dynamic. */
@@ -238,11 +269,13 @@ export function pickTrack(score: Score, trackIndex?: number): TrackChoice {
 
 /* ------------------------------------------------------------ bar reading */
 
-type BarNote = { slot: number; row: number; fret: number; slide: boolean };
+type BarNote = { slot: number; row: number; fret: number; slide: boolean; bend?: SongNote["bend"] };
 type Syllable = { slot: number; texts: string[] };
 
 type BarData = {
+  /** Ticks in the bar. */
   slots: number;
+  meter: TimeSignature;
   notes: BarNote[];
   /** Chord names from the file's chord markings, by slot. */
   marks: { slot: number; name: string; chord: Chord | null }[];
@@ -252,11 +285,12 @@ type BarData = {
   beatSizes: number[];
 };
 
-type Counters = { tuplets: number; fast: number; grace: number; merged: number; dead: number };
+type Counters = { fine: number; grace: number; merged: number; dead: number; bigBends: number };
 
 function readBar(staff: Staff, mb: MasterBar, slideTargets: Set<Note>, counters: Counters): BarData {
-  const slots = barSlots(mb.timeSignatureNumerator, mb.timeSignatureDenominator);
-  const data: BarData = { slots, notes: [], marks: [], syllables: [], dynamics: [], beatSizes: [] };
+  const meter = meterFor(mb.timeSignatureNumerator, mb.timeSignatureDenominator);
+  const slots = meterBarTicks(meter);
+  const data: BarData = { slots, meter, notes: [], marks: [], syllables: [], dynamics: [], beatSizes: [] };
   const bar = staff.bars[mb.index];
   if (!bar) return data;
   const taken = new Set<string>();
@@ -266,13 +300,11 @@ function readBar(staff: Staff, mb: MasterBar, slideTargets: Set<Note>, counters:
         if (beat.notes.length) counters.grace++;
         continue;
       }
-      const exact = beat.displayStart / TICKS_PER_SLOT;
+      const exact = beat.displayStart / MIDI_PER_TICK;
       const slot = Math.min(slots - 1, Math.max(0, Math.round(exact)));
       const sounding = beat.notes.filter((n) => !n.isTieDestination && !n.isDead);
-      if (!Number.isInteger(exact) && sounding.length) {
-        if (beat.hasTuplet) counters.tuplets++;
-        else counters.fast++;
-      }
+      // 8th and 16th triplets, 32nds and 32nd triplets all land on whole ticks; 64ths and quintuplets don't
+      if (!Number.isInteger(exact) && sounding.length) counters.fine++;
       if (vi === 0 && beat.lyrics?.some((l) => l && l.trim())) data.syllables.push({ slot, texts: beat.lyrics });
       if (beat.hasChord && beat.chord?.name) data.marks.push({ slot, name: clean(beat.chord.name), chord: beat.chord });
       if (sounding.length) data.beatSizes.push(sounding.length);
@@ -287,7 +319,13 @@ function readBar(staff: Staff, mb: MasterBar, slideTargets: Set<Note>, counters:
         }
         taken.add(key);
         const slide = n.slideInType !== 0 || slideTargets.has(n);
-        data.notes.push({ slot, row, fret: n.fret, slide });
+        const note: BarNote = { slot, row, fret: n.fret, slide };
+        const bend = bendFromPoints(n.bendPoints);
+        if (bend) {
+          note.bend = bend;
+          if (Math.max(...(n.bendPoints ?? []).map((p) => p.value)) > 4) counters.bigBends++;
+        }
+        data.notes.push(note);
         data.dynamics.push(n.dynamics);
       }
     }
@@ -304,6 +342,8 @@ type Chunk = {
   bars: { index: number; iteration: number; offset: number }[];
   section: string | null;
   total: number;
+  /** Every bar of a chunk has this meter: chunks split where the time signature changes. */
+  meter: TimeSignature;
   riff?: Riff;
   riffId?: string;
   chordSpans: { name: string; start: number; end: number }[];
@@ -320,6 +360,7 @@ export function riffNotes(notes: readonly BarNote[], total: number): SongNote[] 
   for (const n of sorted) {
     const note: SongNote = { slot: n.slot, string: n.row, fret: n.fret };
     if (n.slide) note.slide = { from: lastFret[n.row] ?? 0 };
+    if (n.bend) note.bend = n.bend;
     lastFret[n.row] = n.fret;
     out.push(note);
   }
@@ -388,7 +429,7 @@ function shapeFromNotes(notes: readonly BarNote[]): ChordShape {
 export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConversion {
   const choice = pickTrack(score, opts.trackIndex);
   const { staff, track } = choice;
-  const counters: Counters = { tuplets: 0, fast: 0, grace: 0, merged: 0, dead: 0 };
+  const counters: Counters = { fine: 0, grace: 0, merged: 0, dead: 0, bigBends: 0 };
   const warnings: string[] = [];
   const estimated = new Set<string>(["categories", "difficulty"]);
   const masterBars = score.masterBars;
@@ -405,11 +446,13 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
         for (const n of b.notes) if ((n.slideOutType === 1 || n.slideOutType === 2) && n.slideTarget) slideTargets.add(n.slideTarget);
 
   const barData = masterBars.map((mb) => readBar(staff, mb, slideTargets, counters));
-  const odd = masterBars.filter((mb) => !Number.isInteger((mb.timeSignatureNumerator * 16) / mb.timeSignatureDenominator));
-  if (odd.length)
-    warnings.push(
-      `${odd[0].timeSignatureNumerator}/${odd[0].timeSignatureDenominator} bars don't divide into 16th notes; their length was rounded to ${barSlots(odd[0].timeSignatureNumerator, odd[0].timeSignatureDenominator)} slots`,
-    );
+  const odd = masterBars.find((mb) => !UNITS.some((u) => u === mb.timeSignatureDenominator));
+  if (odd) {
+    const m = meterFor(odd.timeSignatureNumerator, odd.timeSignatureDenominator);
+    warnings.push(`${odd.timeSignatureNumerator}/${odd.timeSignatureDenominator} bars were written as ${meterLabel(m)}`);
+  }
+  const songMeter = barData[0].meter;
+  const sameMeter = (a: TimeSignature, b: TimeSignature) => a.beats === b.beats && a.unit === b.unit;
 
   const order = playOrder(masterBars);
   const fileChords = barData.some((b) => b.marks.length > 0);
@@ -422,9 +465,11 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
     const mb = masterBars[step.index];
     const marker = mb.section ? clean(mb.section.text || mb.section.marker) : "";
     const cur = chunks[chunks.length - 1];
-    const startNew = !cur || !!mb.section || step.index !== prevIndex + 1 || cur.bars.length >= BARS_PER_RIFF;
+    const meter = barData[step.index].meter;
+    const startNew =
+      !cur || !!mb.section || step.index !== prevIndex + 1 || cur.bars.length >= BARS_PER_RIFF || !sameMeter(cur.meter, meter);
     if (mb.section) section = marker || section || "Section";
-    if (startNew) chunks.push({ bars: [], section, total: 0, chordSpans: [] });
+    if (startNew) chunks.push({ bars: [], section, total: 0, meter, chordSpans: [] });
     const chunk = chunks[chunks.length - 1];
     chunk.bars.push({ index: step.index, iteration: step.iteration, offset: chunk.total });
     chunk.total += barData[step.index].slots;
@@ -451,7 +496,6 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   const shapeSource = new Map<string, Chord | null>();
 
   for (const chunk of chunks) {
-    const pending = chunk.total % 4 ? 4 - (chunk.total % 4) : 0;
     const spans: { name: string; start: number }[] = [];
     for (const b of chunk.bars) {
       const data = barData[b.index];
@@ -476,8 +520,8 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
     }
     if (!spans.length || spans[0].start > 0) spans.unshift({ name: carried ?? "N.C.", start: 0 });
     const merged = spans.filter((s, k) => k === 0 || (s.name !== spans[k - 1].name && s.start > spans[k - 1].start));
-    const total = chunk.total + pending;
-    chunk.total = total;
+    // whole bars of one meter, so the riff is always a whole number of its bars
+    const total = chunk.total;
     chunk.chordSpans = merged.map((s, k) => ({ name: s.name, start: s.start, end: k + 1 < merged.length ? merged[k + 1].start : total }));
     for (const span of chunk.chordSpans) {
       if (chords[span.name]) continue;
@@ -490,8 +534,8 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
     }
   }
   if (!fileChords) generatedNames = true;
-  if (chunks.some((c) => c.total !== c.bars.reduce((a, b) => a + barData[b.index].slots, 0)))
-    warnings.push("Some parts didn't end on a beat, so rests were added to finish them on the beat");
+  const meters = [...new Set(chunks.map((c) => meterLabel(c.meter)))];
+  if (meters.length > 1) warnings.push(`The time signature changes (${meters.join(", ")}); parts were split where it changes`);
 
   /* --- riffs, deduplicated by content --- */
   const riffs: Riff[] = [];
@@ -502,7 +546,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
     const notes = chunk.bars.flatMap((b) => barData[b.index].notes.map((n) => ({ ...n, slot: n.slot + b.offset })));
     const riffNoteList = riffNotes(notes, chunk.total);
     const riffChords = chunk.chordSpans.map((s) => ({ name: s.name, slot: s.start }));
-    const key = JSON.stringify([riffNoteList, riffChords, chunk.total]);
+    const key = JSON.stringify([riffNoteList, riffChords, chunk.total, chunk.meter]);
     let riff = byKey.get(key);
     if (!riff) {
       const label = chunk.section ?? (hasMarkers ? "Intro" : "Part");
@@ -514,7 +558,14 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
       usedIds.add(id);
       const names = chunk.chordSpans.map((s) => s.name).filter((nm, k, a) => k === 0 || nm !== a[k - 1]);
       const display = hasMarkers || chunk.section ? (n === 1 ? label : `${label} ${n}`) : `${label} ${n}`;
-      riff = { id, name: `${display} · ${names.join(" ")}`, length: chunk.total, chords: riffChords, notes: riffNoteList };
+      riff = {
+        id,
+        name: `${display} · ${names.join(" ")}`,
+        length: chunk.total,
+        ...(sameMeter(chunk.meter, songMeter) ? {} : { timeSignature: chunk.meter }),
+        chords: riffChords,
+        notes: riffNoteList,
+      };
       byKey.set(key, riff);
       riffs.push(riff);
     }
@@ -562,7 +613,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
       if (lyric) {
         const hit = at.find((a) => a.slot >= slot);
         pos = hit ? hit.pos : lyric.length;
-      } else pos = slot - from;
+      } else pos = Math.round((slot - from) / TICKS_PER_16TH); // one character per 16th note
       const prev = lineChords[lineChords.length - 1];
       if (prev) pos = Math.max(pos, prev.pos + (lyric ? 1 : prev.name.length + 1));
       lineChords.push({ name: span.name, pos });
@@ -571,7 +622,8 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   };
 
   const words = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
-  const minSlots = (n: number) => (n > 3 ? 16 * Math.ceil(n / 8) : 0);
+  // the import rule: about one bar of the riff's meter per 8 words
+  const minSlots = (n: number, chunk: Chunk) => (n > 3 ? meterBarTicks(chunk.meter) * Math.ceil(n / 8) : 0);
 
   const linesFor = (chunk: Chunk, pass: number): Line[] => {
     if (!chunkSyllables[pass].length) return [lineFor(chunk, pass, 0, chunk.total)];
@@ -590,7 +642,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
       // merge forward while the line is too wordy for its length, or while empty windows follow empty ones
       while (k + 1 < windows.length) {
         const next = lineFor(chunk, pass, windows[k + 1][0], windows[k + 1][1]);
-        const tooWordy = to - from < minSlots(words(line.lyric));
+        const tooWordy = to - from < minSlots(words(line.lyric), chunk);
         const bothEmpty = !line.lyric && !next.lyric;
         if (!tooWordy && !bothEmpty) break;
         k++;
@@ -665,9 +717,12 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   /* --- warnings --- */
   const trackName = clean(track.name) || `Track ${choice.index + 1}`;
   if (choice.total > 1) warnings.unshift(`Used track '${trackName}' (${choice.index + 1} of ${choice.total})`);
-  if (counters.tuplets) warnings.push(`${counters.tuplets} triplet note${counters.tuplets === 1 ? "" : "s"} were rounded to the nearest 16th note`);
-  if (counters.fast) warnings.push(`${counters.fast} note${counters.fast === 1 ? "" : "s"} faster than a 16th were moved to the nearest 16th note`);
-  if (counters.merged) warnings.push(`${counters.merged} note${counters.merged === 1 ? "" : "s"} landing on the same 16th as another note on that string were merged`);
+  if (counters.fine)
+    warnings.push(
+      `${counters.fine} note${counters.fine === 1 ? "" : "s"} finer than the tick grid (64th notes, quintuplets and the like) ${counters.fine === 1 ? "was" : "were"} moved to the nearest tick (1/24 of a beat)`,
+    );
+  if (counters.merged) warnings.push(`${counters.merged} note${counters.merged === 1 ? "" : "s"} landing on the same tick as another note on that string were merged`);
+  if (counters.bigBends) warnings.push(`${counters.bigBends} bend${counters.bigBends === 1 ? "" : "s"} wider than a whole tone ${counters.bigBends === 1 ? "was" : "were"} written as a whole-tone bend`);
   if (counters.grace) warnings.push(`${counters.grace} grace note${counters.grace === 1 ? " was" : "s were"} left out`);
   if (counters.dead) warnings.push(`Muted (x) notes were left out of the tab`);
   if (generatedNames) warnings.push("Chord names were worked out from the notes in each bar, not read from the file");
@@ -676,7 +731,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
   if (songHasLyrics) warnings.push("Lyrics were split into lines every two bars; check the line breaks");
 
   const song: Song = {
-    formatVersion: 2,
+    formatVersion: 3,
     meta: {
       title,
       artist,
@@ -687,6 +742,8 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
       capo,
       key,
       bpm,
+      timeSignature: songMeter,
+      ticksPerBeat: 24,
       source: opts.source,
       importedAt: opts.importedAt,
       estimated: [...estimated],
@@ -710,7 +767,7 @@ export function convertScore(score: Score, opts: ScoreToSongOptions): ScoreConve
     track: { index: choice.index, name: trackName, total: choice.total, guitarTracks: choice.guitarTracks },
     info: {
       bars: masterBars.length,
-      timeSignature: `${mb0.timeSignatureNumerator}/${mb0.timeSignatureDenominator}`,
+      timeSignature: meters.length > 1 ? meters.join(", ") : `${mb0.timeSignatureNumerator}/${mb0.timeSignatureDenominator}`,
       tempo: bpm,
       tempoChanges,
       capo,

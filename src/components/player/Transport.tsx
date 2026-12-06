@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { meterLabel } from "@/lib/music/meter";
 import { BPM_MIN, SPEEDS, type PlayerState, type SoundMode } from "./usePlayer";
 
 const SOUNDS: { value: SoundMode; label: string }[] = [
@@ -101,7 +102,7 @@ export function Transport({ player: p, className }: TransportProps) {
         <Button
           variant="outline"
           size="sm"
-          title="Tap 4 times on the beat"
+          title={p.pulse ? "Tap 4 times on the dotted-quarter beat" : "Tap 4 times on the beat"}
           onClick={p.tap}
           className={cn(
             "min-w-[64px]",
@@ -122,6 +123,15 @@ export function Transport({ player: p, className }: TransportProps) {
         <output aria-live="polite" className="min-w-[62px] font-mono font-semibold" data-testid="bpm">
           {p.bpm} bpm
         </output>
+        {p.pulse ? (
+          <span
+            className="text-muted-foreground font-mono text-xs"
+            data-testid="pulse"
+            title="The tempo counts quarter notes; this is the dotted-quarter pulse you feel and hear clicked"
+          >
+            ♩. = {p.pulse}
+          </span>
+        ) : null}
         {p.bpm !== p.songBpm ? (
           <Button variant="ghost" size="sm" onClick={() => p.setBpm(p.songBpm)}>
             <RotateCcw />
@@ -158,7 +168,10 @@ export function Transport({ player: p, className }: TransportProps) {
       >
         {p.beat}
         {p.sub}
-        <small className="text-muted-foreground mt-[3px] block font-sans text-[11px] font-medium">bar {p.bar}</small>
+        <small className="text-muted-foreground mt-[3px] block font-sans text-[11px] font-medium">
+          bar {p.bar}
+          {p.meter.beats !== 4 || p.meter.unit !== 4 ? ` · ${meterLabel(p.meter)}` : ""}
+        </small>
       </div>
 
       {p.soundStatus === "loading" ? (

@@ -1,7 +1,29 @@
 import { cleanup, act, renderHook } from "@testing-library/react";
 import { afterEach as afterEachCleanup, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePlayer } from "../usePlayer";
+import { SongSchema, type Song } from "@/lib/song/schema";
 import { FakeEngine, seed } from "./helpers";
+
+/** A one-riff song in `beats`/`unit` at quarter = bpm: `bars` bars, a note on every eighth. */
+function meterSong(beats: number, unit: 4 | 8, bars: number, bpm: number, extra: (slot: number) => object = () => ({})): Song {
+  const length = ((beats * 96) / unit) * bars;
+  const base = structuredClone(seed) as unknown as Record<string, unknown> & { meta: Record<string, unknown> };
+  return SongSchema.parse({
+    ...base,
+    meta: { ...base.meta, bpm, timeSignature: { beats, unit } },
+    riffs: [
+      {
+        id: "r",
+        name: "R",
+        length,
+        chords: [{ name: "Am", slot: 0 }],
+        notes: Array.from({ length: length / 12 }, (_, k) => ({ slot: k * 12, string: 1, fret: 1, ...extra(k * 12) })),
+      },
+    ],
+    arrangement: [{ riffId: "r", dynamic: "mf" }],
+    sections: [],
+  });
+}
 
 describe("usePlayer", () => {
   beforeEach(() => {
@@ -26,7 +48,7 @@ describe("usePlayer", () => {
     expect(result.current.eventIndex).toBe(0);
 
     const ev = result.current.riff.events;
-    const slotSec = 60 / seed.meta.bpm / 4;
+    const slotSec = 60 / seed.meta.bpm / 24; // seconds per tick
     act(() => void vi.advanceTimersByTime(80));
     // reaching event 0 schedules event 1
     expect(engine.played).toHaveLength(2);
@@ -112,6 +134,99 @@ describe("usePlayer", () => {
     // the song starts one new beat after the last click
     const first = engine.played.at(-1)![0].when - start;
     expect(first).toBeCloseTo(later[1] + 0.5, 1);
+  });
+
+  it("clicks the dotted quarter in 6/8, accented on each bar, timed from quarter-note bpm", () => {
+    const engine = new FakeEngine();
+    const song = meterSong(6, 8, 2, 90); // dotted quarter = 60: one click a second
+    const { result } = renderHook(() => usePlayer(song, { engine }));
+    expect(result.current.meter).toEqual({ beats: 6, unit: 8 });
+    expect(result.current.pulse).toBe(60);
+    act(() => result.current.setCountIn(false));
+    act(() => result.current.play());
+    act(() => void vi.advanceTimersByTime(4500));
+    const t0 = Date.parse("2026-12-05T12:00:00Z") / 1000 + 0.08;
+    const clicks = engine.clicks.map((c) => ({ at: +((c.when ?? 0) - t0).toFixed(3), accent: c.accent }));
+    // two clicks per 72-tick bar, the bar start accented
+    expect(clicks.slice(0, 4)).toEqual([0, 1, 2, 3].map((at) => ({ at, accent: at % 2 === 0 })));
+    // eighths are 12 ticks = 1/3 s apart at quarter = 90
+    expect(engine.played[1][0].when - engine.played[0][0].when).toBeCloseTo(1 / 3, 1);
+  });
+
+  it("counts in one bar of pulses: four quarters in 4/4, two bars of two dotted quarters in 6/8", () => {
+    const engine = new FakeEngine();
+    const { result } = renderHook(() => usePlayer(meterSong(6, 8, 2, 90), { engine }));
+    act(() => result.current.play());
+    expect(engine.clicks.map((c) => c.accent)).toEqual([true, false, true, false]);
+    const gaps = engine.clicks.slice(1).map((c, i) => (c.when ?? 0) - (engine.clicks[i].when ?? 0));
+    gaps.forEach((g) => expect(g).toBeCloseTo(1, 6));
+    act(() => result.current.pause());
+
+    const e2 = new FakeEngine();
+    const waltz = renderHook(() => usePlayer(meterSong(3, 4, 2, 120), { engine: e2 }));
+    act(() => waltz.result.current.play());
+    expect(e2.clicks.map((c) => c.accent)).toEqual([true, false, false]);
+  });
+
+  it("reads the count per meter: 1 & in 4/4, 1 trip let for triplets, 1–6 in 6/8, bars in 7/8", () => {
+    const { result } = setup();
+    expect([result.current.beat, result.current.sub, result.current.bar]).toEqual([1, "", 1]);
+    act(() => result.current.next());
+    expect(`${result.current.beat}${result.current.sub}`).toBe("1 &"); // the seed's second note is on the "&"
+
+    const triplets = renderHook(() =>
+      usePlayer(
+        SongSchema.parse({
+          ...structuredClone(seed),
+          riffs: [{ id: "t", name: "T", length: 96, chords: [{ name: "Am", slot: 0 }], notes: [0, 8, 16, 24].map((slot) => ({ slot, string: 1, fret: 1 })) }],
+          arrangement: [{ riffId: "t", dynamic: "mf" }],
+          sections: [],
+        }),
+        { engine: new FakeEngine() },
+      ),
+    );
+    const counts: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      counts.push(`${triplets.result.current.beat}${triplets.result.current.sub}`);
+      act(() => triplets.result.current.next());
+    }
+    expect(counts).toEqual(["1", "1 trip", "1 let", "2"]);
+
+    const six = renderHook(() => usePlayer(meterSong(6, 8, 2, 90), { engine: new FakeEngine() }));
+    const sixCounts: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      sixCounts.push(`${six.result.current.bar}:${six.result.current.beat}`);
+      act(() => six.result.current.next());
+    }
+    expect(sixCounts).toEqual(["1:1", "1:2", "1:3", "1:4", "1:5", "1:6", "2:1"]);
+
+    const seven = renderHook(() => usePlayer(meterSong(7, 8, 2, 90), { engine: new FakeEngine() }));
+    for (let i = 0; i < 7; i++) act(() => seven.result.current.next());
+    expect([seven.result.current.bar, seven.result.current.beat]).toEqual([2, 1]);
+    expect(seven.result.current.pulse).toBeNull();
+  });
+
+  it("takes tap tempo as the dotted quarter in 6/8", () => {
+    const engine = new FakeEngine();
+    const { result } = renderHook(() => usePlayer(meterSong(6, 8, 2, 90), { engine }));
+    for (let i = 0; i < 4; i++) {
+      act(() => result.current.tap());
+      act(() => void vi.advanceTimersByTime(750)); // dotted quarter = 80
+    }
+    expect(result.current.bpm).toBe(120); // quarter = 120
+    expect(result.current.pulse).toBe(80);
+  });
+
+  it("sends bends to the engine with a release timed from the gap to the next note", () => {
+    const engine = new FakeEngine();
+    const song = meterSong(4, 4, 1, 60, (slot) => (slot === 0 ? { bend: { amount: 2, release: true } } : {}));
+    const { result } = renderHook(() => usePlayer(song, { engine }));
+    act(() => result.current.setCountIn(false));
+    act(() => result.current.play());
+    const [n] = engine.played[0];
+    expect(n.bend).toMatchObject({ semitones: 2 });
+    // next note 12 ticks later = 0.5 s at 60 bpm; release at 60% of that, at least 0.15 s after the pick
+    expect(n.bend!.downAt! - n.when).toBeCloseTo(0.3, 6);
   });
 
   it("keeps playing in time after a mid-song tempo change", () => {

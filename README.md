@@ -56,7 +56,7 @@ If an import fails, its folder moves to `data/imports/failed/<id>/` with the err
 
 Use these when you can. A text tab from a website has no rhythm, since its spacing is only how someone typed it, so Claude has to guess when each note falls and the notes can drift off the metronome. Guitar Pro and MusicXML files store the exact rhythm, tempo, time signature, capo, tuning and section markers, and often the lyrics.
 
-For these files the server converts the notes itself, each on its 16th-note slot, and Claude only picks the categories and the difficulty. The review screen lists anything that had to be rounded or worked out, such as triplets moved to the nearest 16th note or chord names read from the notes.
+For these files the server converts the notes itself, in each bar's own time signature with triplets and bends kept, and Claude only picks the categories and the difficulty. The review screen lists anything that had to be rounded or worked out, such as notes finer than the grid (64ths, quintuplets) or chord names read from the notes.
 
 Free places to find them:
 

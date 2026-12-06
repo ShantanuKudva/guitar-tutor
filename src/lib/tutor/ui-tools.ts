@@ -34,23 +34,36 @@ export const uiToolShapes = {
     notes: z
       .array(
         z.object({
-          slot: z.number().int().min(0).max(255).describe("16th-note slot from 0; a 4/4 bar is 16 slots"),
+          slot: z
+            .number()
+            .int()
+            .min(0)
+            .max(4095)
+            .describe("Tick from 0, 24 per quarter note (16th = 6, 8th triplet = 8); a 4/4 bar is 96 ticks"),
           string: z.number().int().min(0).max(5).describe("0 = high e ... 5 = low E"),
           fret: fret.describe("Tab fret, counted from the capo"),
           slide: z.object({ from: fret }).optional().describe("Slid into from this fret"),
           mute: z.boolean().optional(),
           tie: z.boolean().optional(),
+          bend: z
+            .object({ amount: z.union([z.literal(0.5), z.literal(1), z.literal(1.5), z.literal(2)]), release: z.boolean().optional() })
+            .optional()
+            .describe("Bent up by amount semitones; release = back down"),
         }),
       )
       .max(512)
       .optional()
       .describe("The notes, as in song.json riffs. Preferred over rows."),
-    length: z.number().int().min(1).max(256).optional().describe("Slots shown (default: up to the last note, whole beats)"),
+    length: z.number().int().min(1).max(4096).optional().describe("Ticks shown (default: up to the last note, whole beats)"),
+    timeSignature: z
+      .object({ beats: z.number().int().min(1).max(64), unit: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)]) })
+      .optional()
+      .describe("The riff's meter for bar lines, e.g. { beats: 6, unit: 8 }. Default 4/4."),
     chords: z
-      .array(z.object({ name: z.string().min(1).max(40), slot: z.number().int().min(0).max(255) }))
+      .array(z.object({ name: z.string().min(1).max(40), slot: z.number().int().min(0).max(4095) }))
       .max(64)
       .optional()
-      .describe("Chord names above the tab, by slot"),
+      .describe("Chord names above the tab, by tick"),
     rows: z
       .array(z.string().max(200))
       .length(6)
@@ -143,7 +156,7 @@ export const UI_TOOL_NAMES: string[] = UI_TOOL_SHORT_NAMES.map(
 const DESCRIPTIONS: Record<UiToolName, string> = {
   show_chord: "Show a chord diagram to the student. Use for any chord shape.",
   show_tab:
-    "Show a short tab snippet. Use for any riff, lick or picking pattern. Pass notes ({slot, string, fret}, string 0 = high e, one slot per 16th note) or 6 text rows, high e first.",
+    "Show a short tab snippet. Use for any riff, lick or picking pattern. Pass notes ({slot, string, fret, bend?}, string 0 = high e, slot in ticks: 24 per quarter note, 6 per 16th, 8 per 8th-note triplet) with timeSignature when it isn't 4/4, or 6 text rows, high e first.",
   show_fretboard:
     "Highlight positions on a fretboard. Use for scales, note locations, or where a riff sits on the neck.",
   show_steps:

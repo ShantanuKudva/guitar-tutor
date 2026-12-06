@@ -8,11 +8,11 @@ describe("dynamics", () => {
 
   it("accents downbeat > beat > 8th > 16th, with heavier bass on beats", () => {
     expect(velocityFor(0, 0)).toBeCloseTo(1.12);
-    expect(velocityFor(4, 0)).toBeCloseTo(1);
-    expect(velocityFor(2, 0)).toBeCloseTo(0.88);
-    expect(velocityFor(1, 0)).toBeCloseTo(0.8);
-    expect(velocityFor(16, 4)).toBeCloseTo(1.12 * 1.08);
-    expect(velocityFor(4, 3)).toBeCloseTo(1.08);
-    expect(velocityFor(2, 5)).toBeCloseTo(0.88);
+    expect(velocityFor(24, 0)).toBeCloseTo(1);
+    expect(velocityFor(12, 0)).toBeCloseTo(0.88);
+    expect(velocityFor(6, 0)).toBeCloseTo(0.8);
+    expect(velocityFor(96, 4)).toBeCloseTo(1.12 * 1.08);
+    expect(velocityFor(24, 3)).toBeCloseTo(1.08);
+    expect(velocityFor(12, 5)).toBeCloseTo(0.88);
   });
 });

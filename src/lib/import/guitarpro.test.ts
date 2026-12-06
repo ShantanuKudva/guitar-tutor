@@ -2,11 +2,14 @@
 import { describe, expect, it } from "vitest";
 import { parseRiff } from "@/lib/music/tab";
 import { validateSong } from "@/lib/song/schema";
+import { renderTab } from "@/lib/music/render";
 import {
-  barSlots,
+  barTicks,
+  bendFromPoints,
   convertScore,
-  durationToSlots,
+  durationToTicks,
   isScoreFile,
+  meterFor,
   loadScore,
   mapDynamic,
   nameChord,
@@ -31,25 +34,43 @@ describe("helpers", () => {
     for (const f of ["a.pdf", "a.png", "gp.txt"]) expect(isScoreFile(f)).toBe(false);
   });
 
-  it("converts durations to 16th-note slots", () => {
-    expect(durationToSlots(1)).toBe(16);
-    expect(durationToSlots(2)).toBe(8);
-    expect(durationToSlots(4)).toBe(4);
-    expect(durationToSlots(8)).toBe(2);
-    expect(durationToSlots(16)).toBe(1);
-    expect(durationToSlots(4, 1)).toBe(6); // dotted quarter
-    expect(durationToSlots(2, 2)).toBe(14); // double-dotted half
-    expect(durationToSlots(8, 0, 3, 2)).toBeCloseTo(4 / 3); // triplet eighth
-    expect(durationToSlots(32)).toBe(0.5);
+  it("converts durations to ticks, 24 per quarter, with triplets and 32nds exact", () => {
+    expect(durationToTicks(1)).toBe(96);
+    expect(durationToTicks(2)).toBe(48);
+    expect(durationToTicks(4)).toBe(24);
+    expect(durationToTicks(8)).toBe(12);
+    expect(durationToTicks(16)).toBe(6);
+    expect(durationToTicks(32)).toBe(3);
+    expect(durationToTicks(4, 1)).toBe(36); // dotted quarter
+    expect(durationToTicks(2, 2)).toBe(84); // double-dotted half
+    expect(durationToTicks(8, 0, 3, 2)).toBe(8); // triplet eighth
+    expect(durationToTicks(16, 0, 3, 2)).toBe(4); // triplet 16th
+    expect(durationToTicks(32, 0, 3, 2)).toBe(2); // triplet 32nd
+    expect(durationToTicks(64)).toBe(1.5); // finer than the grid
+    expect(durationToTicks(16, 0, 5, 4)).toBeCloseTo(4.8); // quintuplet: finer than the grid
   });
 
-  it("sizes bars by time signature", () => {
-    expect(barSlots(4, 4)).toBe(16);
-    expect(barSlots(3, 4)).toBe(12);
-    expect(barSlots(6, 8)).toBe(12);
-    expect(barSlots(7, 8)).toBe(14);
-    expect(barSlots(5, 16)).toBe(5);
-    expect(barSlots(3, 32)).toBe(2); // 1.5, rounded
+  it("sizes bars by time signature and keeps the meter", () => {
+    expect(barTicks(4, 4)).toBe(96);
+    expect(barTicks(3, 4)).toBe(72);
+    expect(barTicks(6, 8)).toBe(72);
+    expect(barTicks(7, 8)).toBe(84);
+    expect(barTicks(12, 8)).toBe(144);
+    expect(barTicks(5, 16)).toBe(30);
+    expect(meterFor(6, 8)).toEqual({ beats: 6, unit: 8 });
+    expect(meterFor(3, 32)).toEqual({ beats: 2, unit: 16 }); // 1.5 sixteenths, rounded
+    expect(barTicks(3, 32)).toBe(12);
+  });
+
+  it("reads alphaTab bend points: the top in semitones, snapped, and a release when it comes back down", () => {
+    expect(bendFromPoints(null)).toBeNull();
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 60, value: 0 }])).toBeNull();
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 30, value: 4 }])).toEqual({ amount: 2 });
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 15, value: 2 }, { offset: 60, value: 2 }])).toEqual({ amount: 1 });
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 30, value: 4 }, { offset: 30, value: 4 }, { offset: 60, value: 0 }])).toEqual({ amount: 2, release: true });
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 60, value: 1 }])).toEqual({ amount: 0.5 }); // quarter tone
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 60, value: 3 }])).toEqual({ amount: 1.5 });
+    expect(bendFromPoints([{ offset: 0, value: 0 }, { offset: 60, value: 8 }])).toEqual({ amount: 2 }); // two tones → 2
   });
 
   it("maps alphaTab dynamics to song dynamics", () => {
@@ -102,7 +123,10 @@ describe("helpers", () => {
 });
 
 describe("riffNotes", () => {
-  it("writes each note as data, sorted by slot then string", () => {
+  it("writes each note as data, sorted by tick then string, bends included", () => {
+    expect(riffNotes([{ slot: 12, row: 2, fret: 7, slide: false, bend: { amount: 1, release: true } }], 24)).toEqual([
+      { slot: 12, string: 2, fret: 7, bend: { amount: 1, release: true } },
+    ]);
     expect(riffNotes([{ slot: 4, row: 0, fret: 0, slide: false }, { slot: 0, row: 5, fret: 3, slide: false }], 8)).toEqual([
       { slot: 0, string: 5, fret: 3 },
       { slot: 4, string: 0, fret: 0 },
@@ -149,7 +173,7 @@ describe("scoreToSong with same-string notes in neighbouring 16ths", () => {
     const r = validateSong(song, { strict: true });
     expect(r.ok ? [] : r.errors).toEqual([]);
     expect(song.riffs[0].notes.map((n) => [n.slot, n.string, n.fret])).toEqual(
-      [1, 3, 12, 10, 12, 10, 8, 10, 1, 3, 1, 0, 3, 1, 0, 1].map((fret, slot) => [slot, 0, fret]),
+      [1, 3, 12, 10, 12, 10, 8, 10, 1, 3, 1, 0, 3, 1, 0, 1].map((fret, k) => [k * 6, 0, fret]),
     );
     expect(warnings.some((w) => /left out|too close/.test(w))).toBe(false);
   });
@@ -178,6 +202,8 @@ describe("scoreToSong on an original MusicXML tune", () => {
     });
     expect(song.meta.estimated).toEqual(expect.arrayContaining(["categories", "difficulty", "chords"]));
     expect(conv.info).toMatchObject({ bars: 4, timeSignature: "4/4", tempo: 80 });
+    expect(song.meta).toMatchObject({ timeSignature: { beats: 4, unit: 4 }, ticksPerBeat: 24 });
+    expect(song.formatVersion).toBe(3);
   });
 
   it("deduplicates the repeated bars into one riff played twice", () => {
@@ -191,30 +217,31 @@ describe("scoreToSong on an original MusicXML tune", () => {
   it("names the chords per bar and builds their shapes", () => {
     expect(riff.chords).toEqual([
       { name: "Am", slot: 0 },
-      { name: "F", slot: 16 },
-      { name: "G", slot: 32 },
-      { name: "C", slot: 48 },
+      { name: "F", slot: 96 },
+      { name: "G", slot: 192 },
+      { name: "C", slot: 288 },
     ]);
-    expect(riff.length).toBe(64);
+    expect(riff.length).toBe(384);
+    expect(riff.timeSignature).toBeUndefined();
     expect(song.chords.Am.frets).toEqual([0, 1, 2, 2, 0, null]);
     expect(song.chords.C.frets).toEqual([0, 1, 0, 2, 3, null]);
     expect(riff.name).toBe("Verse · Am F G C");
   });
 
-  it("puts every note on its exact 16th-note slot", () => {
+  it("puts every note on its exact tick, triplets included", () => {
     const parsed = parseRiff(riff);
     const at = (slot: number) => parsed.events.find((e) => e.slot === slot)?.notes.map((n) => `${n.s}:${n.f}${n.slide ? "/" : ""}`);
-    // bar 1: eighth notes on even slots
-    expect(parsed.events.filter((e) => e.slot < 16).map((e) => e.slot)).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
-    // bar 2: the dotted quarter on fret 13 at slot 24, the next eighth 6 slots later
-    expect(at(24)).toEqual(["0:13"]);
-    expect(at(30)).toEqual(["1:1"]);
-    // bar 3: slide 3 → 5, then a triplet rounded to slots 36, 37, 39
-    expect(at(32)).toEqual(["0:3"]);
-    expect(at(34)).toEqual(["0:5/"]);
-    expect([at(36), at(37), at(39)]).toEqual([["3:0"], ["2:0"], ["1:0"]]);
-    expect(at(40)).toEqual(["5:3"]);
-    expect(parsed.total).toBe(64);
+    // bar 1: eighth notes every 12 ticks
+    expect(parsed.events.filter((e) => e.slot < 96).map((e) => e.slot)).toEqual([0, 12, 24, 36, 48, 60, 72, 84]);
+    // bar 2: the dotted quarter on fret 13 at tick 96 + 48, the next eighth 36 ticks later
+    expect(at(144)).toEqual(["0:13"]);
+    expect(at(180)).toEqual(["1:1"]);
+    // bar 3: slide 3 → 5, then an 8th-note triplet exactly on 216, 224, 232
+    expect(at(192)).toEqual(["0:3"]);
+    expect(at(204)).toEqual(["0:5/"]);
+    expect([at(216), at(224), at(232)]).toEqual([["3:0"], ["2:0"], ["1:0"]]);
+    expect(at(240)).toEqual(["5:3"]);
+    expect(parsed.total).toBe(384);
   });
 
   it("builds lyric lines from the verses and links them to riff passes", () => {
@@ -229,14 +256,14 @@ describe("scoreToSong on an original MusicXML tune", () => {
       riffId: "verse",
       pass: 0,
       fromSlot: 0,
-      toSlot: 32,
+      toSlot: 192,
     });
-    expect(first.lines[1]).toMatchObject({ lyric: "", pass: 0, fromSlot: 32, toSlot: 64 });
-    expect(second.lines[0]).toMatchObject({ lyric: "lo lo", pass: 1, fromSlot: 0, toSlot: 32 });
+    expect(first.lines[1]).toMatchObject({ lyric: "", pass: 0, fromSlot: 192, toSlot: 384 });
+    expect(second.lines[0]).toMatchObject({ lyric: "lo lo", pass: 1, fromSlot: 0, toSlot: 192 });
   });
 
-  it("warns about rounded triplets and generated chords", () => {
-    expect(conv.warnings).toContain("2 triplet notes were rounded to the nearest 16th note");
+  it("keeps triplets exact (no rounding warning) and warns about generated chords", () => {
+    expect(conv.warnings.some((w) => /triplet|rounded|nearest/.test(w))).toBe(false);
     expect(conv.warnings.some((w) => w.startsWith("Chord names were worked out"))).toBe(true);
     expect(conv.warnings.some((w) => w.startsWith("Chord shapes were built"))).toBe(true);
   });
@@ -281,15 +308,15 @@ describe("scoreToSong edge cases", () => {
     expect(song.arrangement.map((a) => a.dynamic)).toEqual(["p", "ff"]);
     // no lyrics: one instrumental line per pass, covering the whole riff
     expect(song.sections.flatMap((s) => s.lines).map((l) => [l.pass, l.lyric, l.fromSlot, l.toSlot])).toEqual([
-      [0, "", 0, 64],
-      [1, "", 0, 64],
+      [0, "", 0, 384],
+      [1, "", 0, 384],
     ]);
     expect(song.meta.artist).toBe("Unknown artist");
     expect(song.meta.estimated).toContain("artist");
     expect(warnings.some((w) => w.startsWith("Used track"))).toBe(false);
   });
 
-  it("pads odd-length parts to the beat in 3/4 and 5/8", () => {
+  it("splits riffs where the meter changes: three bars of 3/4, then a 5/8 bar with its own timeSignature", () => {
     const waltz: XMeasure = {
       time: [3, 4],
       notes: [
@@ -312,8 +339,14 @@ describe("scoreToSong edge cases", () => {
     const { song, warnings } = convert(xml);
     const r = validateSong(song, { strict: true });
     expect(r.ok ? [] : r.errors).toEqual([]);
-    expect(song.riffs[0].length).toBe(48); // 12 + 12 + 12 + 10 → padded to 48
-    expect(warnings.some((w) => w.includes("rests were added"))).toBe(true);
+    expect(song.meta.timeSignature).toEqual({ beats: 3, unit: 4 });
+    expect(song.riffs.map((x) => [x.length, x.timeSignature])).toEqual([
+      [216, undefined], // three 3/4 bars of 72 ticks, in the song's meter
+      [60, { beats: 5, unit: 8 }], // one 5/8 bar, no padding
+    ]);
+    expect(song.riffs[1].notes.map((n) => n.slot)).toEqual([0, 12, 24, 36, 48]);
+    expect(warnings).toContain("The time signature changes (3/4, 5/8); parts were split where it changes");
+    expect(warnings.some((w) => w.includes("rests were added"))).toBe(false);
   });
 
   it("takes chord names and diagrams from the file when it has them", () => {
@@ -326,15 +359,66 @@ describe("scoreToSong edge cases", () => {
     const { song, warnings } = convert(xml);
     const r = validateSong(song, { strict: true });
     expect(r.ok ? [] : r.errors).toEqual([]);
-    // Am at slot 0, C at slot 8; bar 2 has no symbol, so C carries on
+    // Am at tick 0, C at tick 48; bar 2 has no symbol, so C carries on
     expect(song.riffs[0].chords).toEqual([
       { name: "Am", slot: 0 },
-      { name: "C", slot: 8 },
+      { name: "C", slot: 48 },
     ]);
-    expect(song.riffs[0].length).toBe(32);
+    expect(song.riffs[0].length).toBe(192);
     expect(song.chords.Am).toEqual({ frets: [0, 1, 2, 2, 0, null], fingers: [0, 0, 0, 0, 0, 0] });
     expect(warnings.some((w) => w.startsWith("Chord names were worked out"))).toBe(false);
     expect(warnings.some((w) => w.startsWith("Chord shapes were built"))).toBe(true); // C had no diagram
+  });
+
+  it("converts a 6/8 score with 8th and 16th triplets and bends exactly", () => {
+    // Original two-bar exercise in 6/8 at quarter = 90 (dotted quarter = 60). Divisions: 12 per quarter.
+    const e8 = (s: number, fret: number, extra: Partial<XMeasure["notes"][number]> = {}) => ({ s, fret, dur: 6, type: "eighth" as const, ...extra });
+    const bar1: XMeasure = {
+      time: [6, 8],
+      notes: [
+        e8(5, 0),
+        e8(3, 2),
+        e8(2, 0),
+        // three 16th-note triplets in the time of one eighth
+        { s: 1, fret: 0, dur: 2, type: "16th", triplet: true },
+        { s: 1, fret: 1, dur: 2, type: "16th", triplet: true },
+        { s: 1, fret: 3, dur: 2, type: "16th", triplet: true },
+        e8(2, 2),
+        e8(2, 7, { bend: { alter: 2, release: true } }),
+      ],
+    };
+    const bar2: XMeasure = {
+      notes: [
+        // 8th-note triplets: three in the time of two eighths
+        { s: 3, fret: 2, dur: 4, type: "eighth", triplet: true },
+        { s: 2, fret: 2, dur: 4, type: "eighth", triplet: true },
+        { s: 1, fret: 3, dur: 4, type: "eighth", triplet: true },
+        e8(1, 5),
+        { s: 1, fret: 8, dur: 18, type: "quarter", dot: true, bend: { alter: 1 } },
+      ],
+    };
+    const conv = convert(buildMusicXml({ title: "Six Eight Study", artist: "Nobody", tempo: 90, parts: [{ name: "Guitar", measures: [bar1, bar2] }] }));
+    const { song, warnings } = conv;
+    const r = validateSong(song, { strict: true });
+    expect(r.ok ? [] : r.errors).toEqual([]);
+    expect(song.meta).toMatchObject({ bpm: 90, timeSignature: { beats: 6, unit: 8 }, ticksPerBeat: 24 });
+    expect(conv.info.timeSignature).toBe("6/8");
+    const riff = song.riffs[0];
+    expect(riff.length).toBe(144); // two bars of 72
+    expect(riff.timeSignature).toBeUndefined(); // the song's own meter
+    expect(riff.notes.map((n) => n.slot)).toEqual([0, 12, 24, 36, 40, 44, 48, 60, 72, 80, 88, 96, 108]);
+    expect(riff.notes.find((n) => n.slot === 60)).toEqual({ slot: 60, string: 2, fret: 7, bend: { amount: 2, release: true } });
+    expect(riff.notes.find((n) => n.slot === 108)).toEqual({ slot: 108, string: 1, fret: 8, bend: { amount: 1 } });
+    expect(warnings.some((w) => /rounded|nearest|finer/.test(w))).toBe(false);
+    // the tab shows the bends, the triplets at their own density and the bar line
+    const tab = renderTab({ ...riff, timeSignature: song.meta.timeSignature });
+    expect(tab.rows[2]).toContain("7b(9)r");
+    expect(tab.rows[1]).toContain("013");
+    expect(tab.rows[1]).toContain("8b(9)"); // a one-semitone bend from fret 8 sounds like fret 9
+    expect(tab.rows[0].split("|")).toHaveLength(3);
+    // the player counts 6/8 in eighths and clicks the dotted quarter
+    const parsed = parseRiff(riff, song.meta.timeSignature);
+    expect(parsed.barTicks).toBe(72);
   });
 
   it("rejects bytes that are not a score", () => {

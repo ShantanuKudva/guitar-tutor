@@ -1,12 +1,15 @@
 import { z } from "zod";
 import { migrateSong } from "./migrate";
+import { FOUR_FOUR, TICKS_PER_QUARTER, barTicks, meterLabel, type TimeSignature as Meter } from "@/lib/music/meter";
 
 /*
  * song.json schema. Everything that reads or writes songs goes through SongSchema, including the
  * import agent's save_song tool, so the cross-field messages below are written for Claude to act on.
- * Format version 2: riffs store notes as data ({ slot, string, fret }); v1 files (ASCII tab rows) are
- * converted on parse by migrateSong(). Note strings and chord-shape frets are HIGH e FIRST (string 0 = high e);
- * `meta.tuning` is LOW to HIGH.
+ * Format version 3: riffs store notes as data ({ slot, string, fret }) where `slot` is a TICK, 24 to a
+ * quarter note (16th = 6, 8th triplet = 8, 16th triplet = 4, 32nd = 3). The song has a time signature
+ * (default 4/4) and a riff may override it; a riff is a whole number of its bars. v1 files (ASCII tab rows)
+ * and v2 files (16th-note slots) are converted on parse by migrateSong(). Note strings and chord-shape frets
+ * are HIGH e FIRST (string 0 = high e); `meta.tuning` is LOW to HIGH.
  */
 
 export const DynamicSchema = z.enum(["pp", "p", "mp", "mf", "f", "ff"]);
@@ -17,6 +20,15 @@ const NoteNameSchema = z
   .string()
   .regex(/^[A-G][#b♯♭]?$/, 'expected a note name like "E", "F#" or "B♭"');
 
+export const TimeSignatureSchema = z.object({
+  /** Beats per bar, e.g. 6 in 6/8. */
+  beats: z.int().min(1).max(64),
+  /** The note value of one beat: 4 = quarter, 8 = eighth. */
+  unit: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8), z.literal(16)], {
+    error: "unit must be 1, 2, 4, 8 or 16 (the note value of one beat)",
+  }),
+});
+
 export const MetaSchema = z.object({
   title: z.string().min(1),
   artist: z.string().min(1),
@@ -26,7 +38,12 @@ export const MetaSchema = z.object({
   tuning: z.array(NoteNameSchema).length(6, "tuning needs 6 note names, low string to high"),
   capo: z.int().min(0).max(12),
   key: z.string().min(1),
+  /** Quarter notes per minute, in every meter (a 6/8 song at dotted quarter = 60 has bpm 90). */
   bpm: z.int().min(30).max(240),
+  /** The song's time signature. Riffs may override it. */
+  timeSignature: TimeSignatureSchema.default({ beats: 4, unit: 4 }),
+  /** Ticks per quarter note. Always 24 in format v3. */
+  ticksPerBeat: z.literal(TICKS_PER_QUARTER, { error: "ticksPerBeat must be 24 (ticks per quarter note)" }).default(TICKS_PER_QUARTER),
   source: z.string(),
   importedAt: z.iso.datetime(),
   /** Names of meta fields that were guessed rather than read from the source, e.g. ["bpm"]. */
@@ -42,12 +59,12 @@ export const ChordShapeSchema = z.object({
 
 export const RiffChordSchema = z.object({
   name: z.string().min(1),
-  /** 16th-note slot inside the riff where this chord starts. The first chord starts at 0. */
+  /** Tick inside the riff where this chord starts (24 per quarter note). The first chord starts at 0. */
   slot: z.int().min(0),
 });
 
 export const NoteSchema = z.object({
-  /** 16th-note slot inside the riff, from 0. A bar of 4/4 is 16 slots. */
+  /** Start time inside the riff in TICKS, 24 per quarter note (16th = 6). A bar of 4/4 is 96 ticks. */
   slot: z.int().min(0),
   /** 0 = high e … 5 = low E. */
   string: z.int().min(0).max(5),
@@ -59,13 +76,26 @@ export const NoteSchema = z.object({
   tie: z.boolean().optional(),
   /** Muted (x) note: a percussive, pitchless hit. */
   mute: z.boolean().optional(),
+  /** Bent up by `amount` semitones after the pick; `release` lets it back down before the next note. */
+  bend: z
+    .object({
+      amount: z.union([z.literal(0.5), z.literal(1), z.literal(1.5), z.literal(2)], {
+        error: "bend amount must be 0.5, 1, 1.5 or 2 semitones",
+      }),
+      release: z.boolean().optional(),
+    })
+    .optional(),
+  /** How long the note rings, in ticks. Optional: without it a note rings until the string plays again. */
+  duration: z.int().min(1).optional(),
 });
 
 export const RiffSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  /** Length in 16th-note slots, a multiple of 4. */
+  /** Length in ticks: a whole number of bars of the riff's time signature. */
   length: z.int().min(1),
+  /** Overrides the song's time signature for this riff. */
+  timeSignature: TimeSignatureSchema.optional(),
   chords: z.array(RiffChordSchema).min(1),
   /** Sorted by slot, then string. */
   notes: z.array(NoteSchema),
@@ -98,8 +128,8 @@ export const SectionSchema = z.object({
 });
 
 const BaseSongSchema = z.object({
-  /** 2 = notes stored as data. v1 files (tab rows) are migrated on read by migrateSong(). */
-  formatVersion: z.literal(2).default(2),
+  /** 3 = notes on a 24-per-quarter tick grid with meters. v1 and v2 files are migrated on read by migrateSong(). */
+  formatVersion: z.literal(3).default(3),
   meta: MetaSchema,
   chords: z.record(z.string().min(1), ChordShapeSchema),
   riffs: z.array(RiffSchema).min(1),
@@ -107,7 +137,14 @@ const BaseSongSchema = z.object({
   sections: z.array(SectionSchema),
 });
 
-/** Each chord's stretch of a riff, in slots: [start, end). The last chord runs to the riff's length. */
+type HasMeter = { meta: { timeSignature?: Meter } };
+
+/** The meter a riff is played in: its own override, else the song's, else 4/4. */
+export function riffMeter(song: HasMeter, riff: { timeSignature?: Meter }): Meter {
+  return riff.timeSignature ?? song.meta.timeSignature ?? FOUR_FOUR;
+}
+
+/** Each chord's stretch of a riff, in ticks: [start, end). The last chord runs to the riff's length. */
 export function chordSpans(riff: { length: number; chords: { name: string; slot: number }[] }): { name: string; start: number; end: number }[] {
   return riff.chords.map((c, k) => ({ name: c.name, start: c.slot, end: k + 1 < riff.chords.length ? riff.chords[k + 1].slot : riff.length }));
 }
@@ -122,7 +159,13 @@ export const SongSchema = z.preprocess((raw) => migrateSong(raw), BaseSongSchema
     const total = riff.length;
     riffTotals.set(riff.id, total);
 
-    if (total % 4 !== 0) issue(["riffs", i, "length"], `length ${total} is not a multiple of 4; a riff ends on a beat (a 4/4 bar is 16 slots)`);
+    const meter = riffMeter(song, riff);
+    const bar = barTicks(meter);
+    if (total % bar !== 0)
+      issue(
+        ["riffs", i, "length"],
+        `length ${total} is not a whole number of ${meterLabel(meter)} bars (${bar} ticks each at 24 ticks per quarter note); use ${Math.max(1, Math.round(total / bar)) * bar}, or give the riff its own timeSignature`,
+      );
 
     riff.chords.forEach((c, k) => {
       if (!chordExists(c.name)) issue(["riffs", i, "chords", k, "name"], `chord "${c.name}" is not defined in chords`);
@@ -145,6 +188,7 @@ export const SongSchema = z.preprocess((raw) => migrateSong(raw), BaseSongSchema
       const key = `${n.slot}:${n.string}`;
       if (seen.has(key)) issue(at, `two notes on string ${n.string} at slot ${n.slot}; a string plays one note at a time`);
       seen.add(key);
+      if (n.bend && n.mute) issue([...at, "bend"], "a muted (x) note has no pitch to bend; drop bend or mute");
     });
   });
 
@@ -175,7 +219,7 @@ export const SongSchema = z.preprocess((raw) => migrateSong(raw), BaseSongSchema
       if (line.toSlot > total)
         issue(
           at("toSlot"),
-          `toSlot ${line.toSlot} is past the end of riff "${line.riffId}" (${total} slots); expected 0 ≤ fromSlot < toSlot ≤ ${total}`,
+          `toSlot ${line.toSlot} is past the end of riff "${line.riffId}" (${total} ticks); expected 0 ≤ fromSlot < toSlot ≤ ${total}`,
         );
 
     });
@@ -210,16 +254,18 @@ export const ImportSongSchema = SongSchema.superRefine((song, ctx) => {
         if (got.length > 0 && !same(expected) && !(carried && same(carried)))
           issue(
             at("chords"),
-            `line chords [${got.join(" ")}] don't match riff "${line.riffId}" slots ${line.fromSlot}–${line.toSlot}, which play [${expected.join(" ")}]. Change the slot range, or add a riff variant whose chords match this line`,
+            `line chords [${got.join(" ")}] don't match riff "${line.riffId}" ticks ${line.fromSlot}–${line.toSlot}, which play [${expected.join(" ")}]. Change the slot range, or add a riff variant whose chords match this line`,
           );
 
         const words = line.lyric.trim() ? line.lyric.trim().split(/\s+/).length : 0;
-        // roughly one bar per 8 sung words, so a long line isn't squeezed into a single bar
-        const minSlots = words > 3 ? 16 * Math.ceil(words / 8) : 0;
-        if (line.toSlot - line.fromSlot < minSlots)
+        // roughly one bar (of the riff's meter) per 8 sung words, so a long line isn't squeezed into a single bar
+        const meter = riffMeter(song, riff);
+        const bar = barTicks(meter);
+        const bars = words > 3 ? Math.ceil(words / 8) : 0;
+        if (line.toSlot - line.fromSlot < bars * bar)
           issue(
             at("toSlot"),
-            `a lyric line of ${words} words gets only ${line.toSlot - line.fromSlot} slots; give it at least ${minSlots} slots (${minSlots / 16} bar${minSlots > 16 ? "s" : ""}) of its riff`,
+            `a lyric line of ${words} words gets only ${line.toSlot - line.fromSlot} ticks; give it at least ${bars * bar} ticks (${bars} bar${bars > 1 ? "s" : ""} of ${meterLabel(meter)}, ${bar} ticks each) of its riff`,
           );
       }
     });
@@ -230,6 +276,7 @@ export type Dynamic = z.infer<typeof DynamicSchema>;
 export type Category = z.infer<typeof CategorySchema>;
 export type Instrument = z.infer<typeof InstrumentSchema>;
 export type Meta = z.infer<typeof MetaSchema>;
+export type TimeSignature = z.infer<typeof TimeSignatureSchema>;
 export type ChordShape = z.infer<typeof ChordShapeSchema>;
 export type RiffChord = z.infer<typeof RiffChordSchema>;
 export type Note = z.infer<typeof NoteSchema>;

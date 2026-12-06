@@ -5,6 +5,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import {
   CategorySchema,
+  riffMeter,
   validateSong,
   type Category,
   type Song,
@@ -28,6 +29,7 @@ import {
 import { writeLesson } from "./lesson";
 import { importSystemPrompt } from "./prompts";
 import { renderTab } from "@/lib/music/render";
+import { TICKS_PER_16TH } from "@/lib/music/meter";
 import {
   fetchUltimateGuitar,
   isUltimateGuitarUrl,
@@ -322,7 +324,8 @@ export function createSaveSongHandler(
         };
       }
     }
-    // v2 riffs carry notes; a riff sent the old way (tab rows) is migrated by the schema's preprocess step
+    // v3 riffs carry notes on ticks; a v2 song (16th-note slots) or a riff sent as tab rows (v1) is migrated
+    // by the schema's preprocess step
     data = normalizeNotes(normalizeRows(data));
     const checked = validateSong(data, { strict: true });
     const r: typeof checked =
@@ -364,7 +367,7 @@ function createGtServer(
           song: z
             .looseObject({})
             .describe(
-              "The complete song as a JSON object (not a string): { formatVersion: 2, meta, chords, riffs, arrangement, sections }. Each riff is { id, name, length, chords: [{ name, slot }], notes: [{ slot, string, fret }] }.",
+              "The complete song as a JSON object (not a string): { formatVersion: 3, meta, chords, riffs, arrangement, sections }. meta has timeSignature { beats, unit } (default 4/4), ticksPerBeat: 24, and bpm in quarter notes. Each riff is { id, name, length, timeSignature?, chords: [{ name, slot }], notes: [{ slot, string, fret, slide?, tie?, mute?, bend?: { amount: 0.5 | 1 | 1.5 | 2, release? }, duration? }] }. Every slot, length, fromSlot and toSlot is in ticks, 24 per quarter note (16th = 6, 8th triplet = 8, 16th triplet = 4, 32nd = 3); a riff's length is a whole number of its bars (beats × 96 / unit ticks).",
             ),
         },
         handler,
@@ -445,6 +448,8 @@ export function draftWarnings(song: Song): string[] {
     tuning: `The tuning wasn't in the source; Claude assumed ${m.tuning.join(" ")}`,
     riffs: `Some riffs were written from the chord shapes, not taken from the source`,
     dynamics: `Claude guessed the dynamics from the song's structure`,
+    timeSignature: `The source doesn't mark the meter; Claude chose ${m.timeSignature.beats}/${m.timeSignature.unit}`,
+    feel: `Claude chose the rhythmic feel (straight, swung or triplets) from what it knows of the song`,
     instrument: `Claude guessed the instrument (${m.instrument})`,
   };
   return [...new Set(m.estimated ?? [])].map(
@@ -454,7 +459,7 @@ export function draftWarnings(song: Song): string[] {
 
 /* ------------------------------------------------- Guitar Pro / MusicXML */
 
-export const CATEGORY_SYSTEM_PROMPT = `You classify guitar songs for the Guitar Tutor app. You get a compact summary of a song that was converted from a Guitar Pro or MusicXML file. Pick 1 to 3 categories that describe how the guitar part is played, and a difficulty from 1 (first weeks of playing) to 5 (advanced). Judge from the tempo, how many notes sound together, how busy the 16th-note grid is, the fret range, slides and the chords. Answer only with the JSON object.`;
+export const CATEGORY_SYSTEM_PROMPT = `You classify guitar songs for the Guitar Tutor app. You get a compact summary of a song that was converted from a Guitar Pro or MusicXML file. Pick 1 to 3 categories that describe how the guitar part is played, and a difficulty from 1 (first weeks of playing) to 5 (advanced). Judge from the tempo and meter, how many notes sound together, how busy the rhythm is (16ths, triplets, faster notes), the fret range, slides, bends and the chords. Answer only with the JSON object.`;
 
 const CATEGORY_OUTPUT_SCHEMA = {
   type: "object",
@@ -482,24 +487,33 @@ export function scoreSummary(conv: ScoreConversion): string {
   const notes = song.riffs.flatMap((r) => r.notes);
   const frets = notes.filter((n) => !n.mute).map((n) => n.fret);
   const slides = notes.filter((n) => n.slide).length;
+  const bends = notes.filter((n) => n.bend).length;
+  const offGrid = notes.filter((n) => n.slot % TICKS_PER_16TH !== 0).length;
+  // share of 16th-note positions that start a note (ticks / 6 positions per riff)
   const filled = song.riffs.map((r) =>
-    r.length > 0 ? new Set(r.notes.map((n) => n.slot)).size / r.length : 0,
+    r.length > 0
+      ? new Set(r.notes.map((n) => Math.floor(n.slot / TICKS_PER_16TH))).size /
+        (r.length / TICKS_PER_16TH)
+      : 0,
   );
   const density = filled.length
     ? filled.reduce((a, b) => a + b, 0) / filled.length
     : 0;
   const lines = [
     `Title: ${song.meta.title}`,
-    `Tempo: ${info.tempo} bpm${info.tempoChanges ? " (changes during the song)" : ""} · time signature ${info.timeSignature} · ${info.bars} bars`,
+    `Tempo: ${info.tempo} bpm (quarter notes)${info.tempoChanges ? " (changes during the song)" : ""} · time signature ${info.timeSignature} · ${info.bars} bars`,
     `Capo: ${info.capo} · tuning ${song.meta.tuning.join(" ")}`,
     `Chords: ${Object.keys(song.chords).join(" ")}`,
     `Average notes per sounding beat: ${info.notesPerBeat.toFixed(1)}`,
-    `16th-note slots with a note: ${Math.round(density * 100)}%`,
-    `Fret range: ${frets.length ? `${Math.min(...frets)}–${Math.max(...frets)}` : "none"} · slides: ${slides}`,
+    `16th-note positions with a note: ${Math.round(density * 100)}% · notes off the 16th grid (triplets, 32nds): ${offGrid}`,
+    `Fret range: ${frets.length ? `${Math.min(...frets)}–${Math.max(...frets)}` : "none"} · slides: ${slides} · bends: ${bends}`,
     `Riffs: ${song.riffs.length} distinct, ${song.arrangement.length} passes`,
     ``,
-    `First riff (tab, high e first, one column per 16th note):`,
-    ...renderTab(song.riffs[0]).rows.map((r) => r.slice(0, 66)),
+    `First riff (tab, high e first, "|" between bars):`,
+    ...renderTab({
+      ...song.riffs[0],
+      timeSignature: riffMeter(song, song.riffs[0]),
+    }).rows.map((r) => r.slice(0, 66)),
   ];
   return lines.join("\n");
 }

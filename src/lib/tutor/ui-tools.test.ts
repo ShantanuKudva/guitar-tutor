@@ -87,10 +87,10 @@ describe("ui-tools", () => {
   it("accepts show_tab with notes and draws them like the player's tab", async () => {
     const part = toUiPart("mcp__ui__show_tab", {
       title: "Lick",
-      length: 4,
+      length: 24,
       chords: [{ name: "Am", slot: 0 }],
       notes: [
-        { slot: 1, string: 0, fret: 3 },
+        { slot: 6, string: 0, fret: 3 },
         { slot: 0, string: 0, fret: 12 },
       ],
     });
@@ -100,5 +100,23 @@ describe("ui-tools", () => {
     expect(lines[0]).toBe("    Am");
     expect(lines[1]).toBe("e|--123--|");
     expect(lines[6]).toBe("E|-------|");
+  });
+
+  it("draws show_tab triplets and bends in the meter it is given", async () => {
+    const part = toUiPart("mcp__ui__show_tab", {
+      title: "Triplet bend",
+      timeSignature: { beats: 6, unit: 8 },
+      notes: [
+        { slot: 0, string: 2, fret: 7, bend: { amount: 1, release: true } },
+        { slot: 4, string: 2, fret: 5 },
+        { slot: 8, string: 2, fret: 4 },
+        { slot: 72, string: 3, fret: 7 },
+      ],
+    });
+    expect(part?.tool).toBe("show_tab");
+    const { tabLines } = await import("@/components/tutor/parts/TabPart");
+    const lines = tabLines(part!.input as Parameters<typeof tabLines>[0]);
+    expect(lines[2].startsWith("G|--7b(8)r54")).toBe(true);
+    expect(lines[2].split("|")).toHaveLength(4); // "G|", bar 1, bar 2 (one eighth), closing
   });
 });

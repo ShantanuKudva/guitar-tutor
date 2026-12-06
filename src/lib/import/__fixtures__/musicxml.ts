@@ -15,7 +15,7 @@ export type XNote = {
   fret?: number;
   /** Length in divisions (12 = quarter). */
   dur: number;
-  type: "whole" | "half" | "quarter" | "eighth" | "16th";
+  type: "whole" | "half" | "quarter" | "eighth" | "16th" | "32nd";
   dot?: boolean;
   triplet?: boolean;
   /** Sounds together with the previous note. */
@@ -23,6 +23,8 @@ export type XNote = {
   rest?: boolean;
   lyric?: string | { n: number; text: string }[];
   slide?: "start" | "stop";
+  /** A bend of `alter` semitones (MusicXML <bend-alter>); `release` adds a second <bend> back down. */
+  bend?: { alter: number; release?: boolean };
   /** A chord symbol (MusicXML <harmony>) starting on this note; `frame` = frets high e first, null = not played. */
   harmony?: { root: string; kind: string; text?: string; frame?: (number | null)[] };
 };
@@ -56,7 +58,10 @@ function pitch(s: number, fret: number): string {
 function noteXml(n: XNote): string {
   const lyrics = typeof n.lyric === "string" ? [{ n: 1, text: n.lyric }] : (n.lyric ?? []);
   const notations: string[] = [];
-  if (!n.rest) notations.push(`<technical><string>${(n.s ?? 0) + 1}</string><fret>${n.fret ?? 0}</fret></technical>`);
+  const bend = n.bend
+    ? `<bend><bend-alter>${n.bend.alter}</bend-alter></bend>${n.bend.release ? `<bend><bend-alter>${n.bend.alter}</bend-alter><release/></bend>` : ""}`
+    : "";
+  if (!n.rest) notations.push(`<technical><string>${(n.s ?? 0) + 1}</string><fret>${n.fret ?? 0}</fret>${bend}</technical>`);
   if (n.slide) notations.push(`<slide type="${n.slide}" number="1"/>`);
   return [
     n.harmony ? harmonyXml(n.harmony) : "",
