@@ -7,9 +7,15 @@ import { TopBar } from "@/components/app/TopBar";
 // Bento.Item is a static property, which the client boundary drops; server components import BentoItem.
 import { Bento, BentoItem } from "@/components/shared/bento";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ensureSeeded, listSongs } from "@/lib/song/store";
+import { brokenSongTitle } from "@/components/app/song-format";
+import { ensureSeeded, listSongs, listTrash } from "@/lib/song/store";
 
-export default function Home() {
+type HomeProps = {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+};
+
+// Not async: searchParams is awaited inside the Suspense boundary so the shell stays static.
+export default function Home({ searchParams }: HomeProps) {
   return (
     <>
       <TopBar importSlot={<ImportDialog />} />
@@ -18,7 +24,7 @@ export default function Home() {
           Library
         </h1>
         <Suspense fallback={<LibrarySkeleton />}>
-          <Library />
+          <Library searchParams={searchParams} />
         </Suspense>
       </main>
     </>
@@ -43,8 +49,23 @@ async function loadLibrary() {
   return { entries, now: Date.now() };
 }
 
-async function Library() {
-  const { entries, now } = await loadLibrary();
+/** ?deleted=<trashId>, set after deleting a song from its own page: the banner offers Undo. */
+async function justDeleted(searchParams: HomeProps["searchParams"]) {
+  const id = (await searchParams).deleted;
+  if (typeof id !== "string" || !id) return undefined;
+  const entry = (await listTrash()).find((t) => t.id === id);
+  if (!entry) return undefined;
+  return {
+    trashId: entry.id,
+    title: entry.title ?? brokenSongTitle(entry.slug),
+  };
+}
+
+async function Library({ searchParams }: HomeProps) {
+  const [{ entries, now }, deleted] = await Promise.all([
+    loadLibrary(),
+    justDeleted(searchParams),
+  ]);
   // Search marks results "In library" by slug or by the link a song was imported from.
   const library: LibraryRef[] = entries.map((e) => ({
     slug: e.slug,
@@ -58,7 +79,7 @@ async function Library() {
         <SongSearch library={library} />
       </BentoItem>
       <BentoItem>
-        <LibraryGrid entries={entries} now={now} />
+        <LibraryGrid entries={entries} now={now} deleted={deleted} />
       </BentoItem>
     </Bento>
   );

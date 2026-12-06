@@ -1,7 +1,8 @@
 "use client";
 
 import { Guitar, ListFilter, SearchX, Zap } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -12,6 +13,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { errorMessage } from "@/lib/http";
 import {
   Select,
   SelectContent,
@@ -24,6 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { Category } from "@/lib/song/schema";
 import type { SongEntry } from "@/lib/song/store";
 import { Bento } from "@/components/shared/bento";
+import { restoreSongRequest, type DeletedSong } from "./DeleteSongMenu";
 import { BrokenSongCard, FeaturedSongCard, SongCard } from "./SongCard";
 import { CATEGORIES, categoryLabel } from "./song-format";
 
@@ -31,21 +34,95 @@ type LibraryGridProps = {
   entries: SongEntry[];
   /** Epoch ms for the "New" badge; the server passes its request time so both renders agree. */
   now?: number;
+  /** A song just deleted from its own page (/?deleted=<trashId>): show the Undo banner for it. */
+  deleted?: { trashId: string; title: string };
 };
+
+/** How long "Deleted <title>. Undo" stays up. */
+export const UNDO_MS = 10_000;
+
+type Notice =
+  | { kind: "deleted"; trashId: string; slug?: string; title: string }
+  | { kind: "error"; message: string };
 
 const norm = (s: string) =>
   s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-export function LibraryGrid({ entries, now }: LibraryGridProps) {
+export function LibraryGrid({ entries, now, deleted }: LibraryGridProps) {
+  const router = useRouter();
   const [nowMs] = useState(() => now ?? Date.now());
+  // Slugs deleted here, hidden until the server's list catches up (or Undo brings them back).
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
+  const [notice, setNotice] = useState<Notice | null>(() =>
+    deleted ? { kind: "deleted", ...deleted } : null,
+  );
+  const [restoring, setRestoring] = useState(false);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const focusUndo = useRef(false);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Category[]>([]);
   const [difficulty, setDifficulty] = useState("any");
 
+  // The ?deleted= banner shows once: drop the param so a reload doesn't bring it back.
+  useEffect(() => {
+    if (!deleted) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("deleted")) return;
+    url.searchParams.delete("deleted");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, [deleted]);
+
+  // The Undo offer lasts UNDO_MS. Errors stay until the next action.
+  useEffect(() => {
+    if (notice?.kind !== "deleted" || restoring) return;
+    const t = setTimeout(() => setNotice(null), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [notice, restoring]);
+
+  // The deleted card took focus with it; move it to Undo so the keyboard isn't dropped on <body>.
+  useEffect(() => {
+    if (focusUndo.current && notice?.kind === "deleted")
+      undoRef.current?.focus();
+    focusUndo.current = false;
+  }, [notice]);
+
+  const onDeleted = useCallback(
+    ({ trashId, slug, title }: DeletedSong) => {
+      setRemoved((prev) => new Set(prev).add(slug));
+      focusUndo.current = true;
+      setNotice({ kind: "deleted", trashId, slug, title });
+      router.refresh();
+    },
+    [router],
+  );
+
+  const undo = async () => {
+    if (notice?.kind !== "deleted") return;
+    setRestoring(true);
+    try {
+      const slug = await restoreSongRequest(notice.trashId);
+      setRemoved((prev) => {
+        const next = new Set(prev);
+        next.delete(slug);
+        return next;
+      });
+      setNotice(null);
+      router.refresh();
+    } catch (e) {
+      setNotice({ kind: "error", message: errorMessage(e) });
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const acoustic = useMemo(
     () =>
-      entries.filter((e) => !e.song || e.song.meta.instrument === "acoustic"),
-    [entries],
+      entries.filter(
+        (e) =>
+          !removed.has(e.slug) &&
+          (!e.song || e.song.meta.instrument === "acoustic"),
+      ),
+    [entries, removed],
   );
 
   // Only categories some song uses, plus anything still selected.
@@ -108,6 +185,36 @@ export function LibraryGrid({ entries, now }: LibraryGridProps) {
           Your songs
         </h2>
         <span className="text-muted-foreground font-mono text-xs">{count}</span>
+      </div>
+      {/* Always mounted so screen readers announce what appears in it. */}
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {notice?.kind === "deleted" ? (
+          <div className="bg-muted border-border flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--radius) border px-3 py-2 text-[13px]">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              Deleted {notice.title}.
+            </span>
+            <button
+              ref={undoRef}
+              type="button"
+              onClick={undo}
+              disabled={restoring}
+              className="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline underline-offset-3 outline-none focus-visible:ring-[3px] disabled:opacity-60"
+            >
+              {restoring ? "Restoring…" : "Undo"}
+            </button>
+          </div>
+        ) : notice?.kind === "error" ? (
+          <div className="border-destructive/40 text-destructive flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--radius) border px-3 py-2 text-[13px]">
+            <span className="min-w-0">{notice.message}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="text-foreground focus-visible:ring-ring/50 rounded-sm font-medium underline underline-offset-3 outline-none focus-visible:ring-[3px]"
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
       </div>
       <Tabs defaultValue="acoustic" className="gap-4">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -175,15 +282,25 @@ export function LibraryGrid({ entries, now }: LibraryGridProps) {
                     slug={featured.slug}
                     song={featured.song}
                     now={nowMs}
+                    onDeleted={onDeleted}
                   />
                 </Bento.Item>
               )}
               {rest.map((e) => (
                 <Bento.Item span={4} md={6} role="listitem" key={e.slug}>
                   {e.song ? (
-                    <SongCard slug={e.slug} song={e.song} now={nowMs} />
+                    <SongCard
+                      slug={e.slug}
+                      song={e.song}
+                      now={nowMs}
+                      onDeleted={onDeleted}
+                    />
                   ) : (
-                    <BrokenSongCard slug={e.slug} hint={e.hint} />
+                    <BrokenSongCard
+                      slug={e.slug}
+                      hint={e.hint}
+                      onDeleted={onDeleted}
+                    />
                   )}
                 </Bento.Item>
               ))}

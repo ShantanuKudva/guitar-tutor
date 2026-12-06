@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { DeleteSongMenu } from "@/components/app/DeleteSongMenu";
 import { ImportDialog } from "@/components/app/ImportDialog";
 import { SongHeader } from "@/components/app/SongHeader";
 import { brokenSongTitle, sourceUrl } from "@/components/app/song-format";
@@ -43,12 +44,15 @@ async function SongLoader({ params }: SongPageProps) {
     console.warn(`[song] ${slug}/song.json can't be read:\n${entry.error}`);
     return (
       <div className="grid max-w-[760px] gap-4 pt-[18px]">
-        <Link
-          href="/"
-          className="text-muted-foreground hover:text-foreground w-fit text-[13px]"
-        >
-          ← Library
-        </Link>
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/"
+            className="text-muted-foreground hover:text-foreground w-fit text-[13px]"
+          >
+            ← Library
+          </Link>
+          <DeleteSongMenu slug={slug} title={brokenSongTitle(slug, entry.hint)} />
+        </div>
         <h1 className="font-display text-[clamp(26px,4vw,34px)] leading-[1.05] font-bold tracking-[-0.02em]">
           {brokenSongTitle(slug, entry.hint)}
         </h1>
@@ -75,7 +79,7 @@ async function SongLoader({ params }: SongPageProps) {
   const lesson = await getLesson(slug);
   return (
     <>
-      <SongHeader song={song} />
+      <SongHeader slug={slug} song={song} />
       <PlayerProvider song={song}>
         <SongTabs
           slug={slug}
