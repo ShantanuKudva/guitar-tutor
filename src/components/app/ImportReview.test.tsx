@@ -38,19 +38,12 @@ function wrap(ui: ReactNode) {
 }
 
 const fetchMock = vi.fn();
-/** Recording suggestions (GET /api/youtube/search); kept apart so fetchMock sees only the import calls. */
-const searchMock = vi.fn();
-const routedFetch = (url: RequestInfo | URL, init?: RequestInit) =>
-  String(url).startsWith("/api/youtube/search") ? searchMock(url, init) : fetchMock(url, init);
-const json = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
 
 describe("ImportReview", () => {
   beforeEach(() => {
     fetchMock.mockReset();
-    searchMock.mockReset();
-    searchMock.mockResolvedValue(json(200, { results: [] }));
     push.mockReset();
-    vi.stubGlobal("fetch", routedFetch);
+    vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => {
     cleanup();
@@ -158,52 +151,6 @@ describe("ImportReview", () => {
     await waitFor(() => expect(onDiscarded).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledWith("/api/import/job1", {
       method: "DELETE",
-    });
-  });
-  describe("Recording for timing", () => {
-    const results = [
-      { id: "aaaaaaaaaaa", url: "https://www.youtube.com/watch?v=aaaaaaaaaaa", title: "Capo Study No. 1 (Official Audio)", channel: "Guitar Tutor - Topic", duration: 120, official: true },
-      { id: "bbbbbbbbbbb", url: "https://www.youtube.com/watch?v=bbbbbbbbbbb", title: "Capo Study No. 1 cover", channel: "Someone", duration: 130, official: false },
-    ];
-
-    it("suggests recordings from the draft's title and artist, with the official one picked", async () => {
-      searchMock.mockResolvedValue(json(200, { results }));
-      wrap(<ImportReview jobId="job1" draft={{ song, lesson: "", warnings: [] }} />);
-      const official = await screen.findByRole("radio", { name: /Official Audio/ });
-      expect(official).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByRole("radio", { name: /cover/ })).toHaveAttribute("aria-checked", "false");
-      const url = new URL(String(searchMock.mock.calls[0][0]), "http://x");
-      expect(url.searchParams.get("title")).toBe(song.meta.title);
-      expect(url.searchParams.get("artist")).toBe(song.meta.artist);
-      expect(screen.getByText(/Guitar Tutor - Topic/)).toBeInTheDocument();
-    });
-
-    it("saves, starts Auto-sync with the picked video and opens the song with the panel", async () => {
-      searchMock.mockResolvedValue(json(200, { results }));
-      fetchMock.mockImplementation(async (url: string) =>
-        url === "/api/import/job1/save" ? json(200, { slug: "capo-study" }) : json(200, { id: "sync1" }),
-      );
-      const user = userEvent.setup();
-      wrap(<ImportReview jobId="job1" draft={{ song, lesson: "", warnings: [] }} />);
-      await screen.findByRole("radio", { name: /Official Audio/ });
-      await user.click(screen.getByRole("button", { name: "Save to Library" }));
-      await waitFor(() => expect(push).toHaveBeenCalledWith("/songs/capo-study?autosync=sync1"));
-      const [url, init] = fetchMock.mock.calls[1];
-      expect(url).toBe("/api/songs/capo-study/autosync");
-      expect(JSON.parse(init.body)).toEqual({ url: results[0].url });
-    });
-
-    it("Skip saves exactly as before, without starting Auto-sync", async () => {
-      searchMock.mockResolvedValue(json(200, { results }));
-      fetchMock.mockResolvedValue(json(200, { slug: "capo-study" }));
-      const user = userEvent.setup();
-      wrap(<ImportReview jobId="job1" draft={{ song, lesson: "", warnings: [] }} />);
-      await screen.findByRole("radio", { name: /Official Audio/ });
-      await user.click(screen.getByRole("button", { name: "Skip" }));
-      await user.click(screen.getByRole("button", { name: "Save to Library" }));
-      await waitFor(() => expect(push).toHaveBeenCalledWith("/songs/capo-study"));
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0][0]).toBe("/api/import/job1/save");
     });
   });
 });

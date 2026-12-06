@@ -2,12 +2,11 @@
 // (Not using the `server-only` package because it isn't installed and would break Vitest.)
 import fs from "node:fs/promises";
 import path from "node:path";
-import { SongSyncSchema, type SongSync } from "@/lib/music/sync";
 import { SongSchema, formatSongErrors, type Song } from "./schema";
 
 /*
  * Layout under the data root (GT_DATA_DIR, default ./data):
- *   songs/<slug>/song.json, lesson.md, chat.json, sync.json, source/
+ *   songs/<slug>/song.json, lesson.md, chat.json, source/
  *   imports/<id>/            an import in progress (its input files)
  *   imports/failed/<id>/     a failed import, plus error.txt
  *   .seeded                  marker written by ensureSeeded()
@@ -155,41 +154,6 @@ export async function getChat(slug: string): Promise<Chat> {
 
 export async function saveChat(slug: string, chat: Chat): Promise<void> {
   await writeAtomic(path.join(songDir(slug), "chat.json"), JSON.stringify(chat, null, 2) + "\n");
-}
-
-/**
- * Line start times recorded against the real recording (sync.json), or null when there is none.
- * A file that isn't valid JSON or doesn't match SongSyncSchema counts as none (with a warning).
- */
-export async function getSync(slug: string): Promise<SongSync | null> {
-  if (!isValidSlug(slug)) return null;
-  const text = await readText(path.join(songDir(slug), "sync.json"));
-  if (text === null) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch (e) {
-    console.warn(`[store] ${slug}/sync.json is not valid JSON, ignoring it: ${(e as Error).message}`);
-    return null;
-  }
-  const r = SongSyncSchema.safeParse(json);
-  if (!r.success) {
-    console.warn(`[store] ${slug}/sync.json doesn't match the sync format, ignoring it: ${r.error.message}`);
-    return null;
-  }
-  return r.data;
-}
-
-/** Validates, then writes sync.json. Throws if the sync is invalid. */
-export async function saveSync(slug: string, sync: SongSync): Promise<void> {
-  const dir = songDir(slug);
-  const data = SongSyncSchema.parse(sync);
-  await writeAtomic(path.join(dir, "sync.json"), JSON.stringify(data, null, 2) + "\n");
-}
-
-/** Removes sync.json. No error when there isn't one. */
-export async function clearSync(slug: string): Promise<void> {
-  await fs.rm(path.join(songDir(slug), "sync.json"), { force: true });
 }
 
 /**

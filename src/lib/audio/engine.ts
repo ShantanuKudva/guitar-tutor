@@ -150,35 +150,6 @@ let guitarVolume = (() => {
 
 const volumeListeners = new Set<() => void>();
 
-/*
- * Vocals offset in ms, remembered on this device (positive = vocals later). Output delay differs per
- * device (built-in speakers vs Bluetooth headphones), so this lets the user line the record's singing up
- * with the app's guitar by ear on top of the automatic latency compensation.
- */
-const VOCALS_OFFSET_KEY = "gt-vocals-offset-ms";
-let vocalsOffsetMs = (() => {
-  try {
-    const v = Number(globalThis.localStorage?.getItem(VOCALS_OFFSET_KEY));
-    return Number.isFinite(v) ? Math.max(-2000, Math.min(2000, v)) : 0;
-  } catch {
-    return 0;
-  }
-})();
-
-export function getVocalsOffsetMs(): number {
-  return vocalsOffsetMs;
-}
-
-export function setVocalsOffsetMs(ms: number) {
-  vocalsOffsetMs = Math.max(-2000, Math.min(2000, Math.round(ms)));
-  try {
-    globalThis.localStorage?.setItem(VOCALS_OFFSET_KEY, String(vocalsOffsetMs));
-  } catch {
-    // storage blocked: the setting lasts for this page only
-  }
-  volumeListeners.forEach((l) => l());
-}
-
 export function getGuitarVolume(): number {
   return guitarVolume;
 }

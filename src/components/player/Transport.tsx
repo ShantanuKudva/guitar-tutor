@@ -1,6 +1,6 @@
 "use client";
 
-import { AudioLines, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import { Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
@@ -77,13 +77,10 @@ function LabeledSwitch({
 
 export type TransportProps = {
   player: PlayerState;
-  /** Opens the Auto-sync panel. No button without it. */
-  onAutoSync?: () => void;
-  autoSyncOpen?: boolean;
   className?: string;
 };
 
-export function Transport({ player: p, onAutoSync, autoSyncOpen, className }: TransportProps) {
+export function Transport({ player: p, className }: TransportProps) {
   const speed = SPEEDS.find((x) => Math.round(p.songBpm * x) === p.bpm);
   const busy = p.playing || p.waiting;
 
@@ -153,24 +150,6 @@ export function Transport({ player: p, onAutoSync, autoSyncOpen, className }: Tr
       </TooltipProvider>
       <LabeledSwitch id="gt-countin" label="Count-in" checked={p.countIn} onChange={p.setCountIn} />
       <LabeledSwitch id="gt-loop" label="Loop" checked={p.loop} onChange={p.setLoop} />
-
-      {onAutoSync ? (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onAutoSync}
-          aria-expanded={autoSyncOpen}
-          title="Match the lyric lines to the real recording"
-        >
-          <AudioLines />
-          {p.sync ? "Re-sync from YouTube" : "Auto-sync from YouTube"}
-        </Button>
-      ) : null}
-      {!p.sync && p.syncError ? (
-        <span role="alert" className="text-destructive text-xs">
-          {p.syncError}
-        </span>
-      ) : null}
 
       <div
         className="font-display ml-auto min-w-[76px] text-right text-[22px] leading-none font-bold tabular-nums"

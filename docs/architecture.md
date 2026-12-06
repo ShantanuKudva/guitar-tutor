@@ -17,7 +17,6 @@ The app has four parts, and data moves between them in one direction.
 | `POST /api/import/[id]/save` | Saves the reviewed song. Returns `{ slug }`. |
 | `POST /api/songs/[slug]/lesson` | Writes a new `lesson.md` for a saved song. |
 | `POST /api/songs/[slug]/tutor` | Sends one tutor message and streams the reply as server-sent events. |
-| `GET`, `PUT`, `DELETE /api/songs/[slug]/sync` | Reads, saves or removes the song's `sync.json`. GET returns `{ sync }`, with `null` when there is none. |
 
 Server components also read songs through `src/lib/song/store.ts` to render the Library and song pages.
 
@@ -38,11 +37,12 @@ data/
   songs/<slug>/song.json
   songs/<slug>/lesson.md
   songs/<slug>/chat.json    { sessionId, messages }
-  songs/<slug>/sync.json    line start times against the recording
   songs/<slug>/source/
   imports/<id>/             an import in progress
   imports/failed/<id>/      a failed import, plus error.txt
 ```
+
+Sync to recording is in development on the feature/auto-sync branch (see issue #1).
 
 On first run `ensureSeeded()` copies `seed/songs/*` into `data/songs/` and writes `.seeded`. A seed song you delete doesn't come back.
 

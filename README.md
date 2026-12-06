@@ -9,6 +9,8 @@ Guitar Tutor is a local web app for learning songs on acoustic guitar. You give 
 - **Song** at `/songs/<slug>` has three tabs. Play holds the fretboard, tab strip, transport and the synced lyric sheet. Lesson shows the generated lesson with a Regenerate button. Chords & map shows the chord shapes and the song's structure.
 - **Tutor sheet** opens from "Ask the tutor" on a song page. It answers questions about that song and draws chord diagrams, tab, fretboards, practice steps and tempo cards inline.
 
+Sync to recording is in development on the feature/auto-sync branch (see issue #1).
+
 ## Requirements
 
 - Node 24 or later, and npm.
@@ -127,8 +129,5 @@ src/lib/tutor/        Agent SDK wrapper, import, lesson, topic guard, tutor, dis
 - [Architecture](docs/architecture.md): components, data flow, the import pipeline, SSE events and the tutor's guardrails
 - [Song format](docs/song-format.md): `song.json` field by field, with an example
 - [Player](docs/player.md): playback, the fretboard, tempo controls and keyboard shortcuts
-- [Auto-sync](docs/autosync.md): sync a song to its record from a YouTube link, all on this computer (setup: `bash tools/audio/setup.sh`)
-- [Fix rhythm from recording](docs/rhythm.md): move each riff note to the 16th the synced record plays it on
-- [Fit structure to recording](docs/structure.md): remove or repeat whole bars so the sheet has as many bars as the synced record
 - [Design catalogue](docs/design-catalogue.md): the mock-first workflow and themes
 - [Contributing](CONTRIBUTING.md): setup, tests, code layout and the copyright rule

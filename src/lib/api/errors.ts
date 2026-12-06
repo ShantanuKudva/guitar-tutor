@@ -12,7 +12,6 @@ export type ApiErrorCode =
   | "auth_required"
   | "rate_limited"
   | "upstream_failed"
-  | "needs_sync"
   | "server_error";
 
 export type ApiErrorBody = { error: string; code: ApiErrorCode };

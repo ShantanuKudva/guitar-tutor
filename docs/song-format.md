@@ -223,34 +223,6 @@ Each section marker starts a section. A marker that comes back, such as a repeat
 
 Lyrics come from the chosen track's first voice. The first time through a repeat uses lyric verse 1, the second time verse 2. A sung pass is split into lines of 2 bars each. A line gets more bars when its words need them under the import rules above, and empty stretches next to each other are joined. A syllable that ends in `-` joins the next one into a word, otherwise syllables are separated by spaces. MusicXML syllable joins are not kept, so each syllable shows as its own word. Each chord change in a line sits at the position of the first syllable at or after it. A pass without lyrics gets one instrumental line covering the whole riff, with chord positions set to the slot offset.
 
-## `sync.json`
-
-A song can have a `sync.json` next to its `song.json` in `data/songs/<slug>/`. It holds the times, measured against the real recording, at which each lyric line starts. It's separate from `song.json` so the song schema stays the same, and re-importing a song leaves it alone. Auto-sync writes it when you accept its result. `PUT /api/songs/[slug]/sync` also saves one, and Clear sync in the player deletes it. See [player.md](player.md) for how the player uses it.
-
-```json
-{
-  "version": 1,
-  "createdAt": "2026-12-05T10:00:00.000Z",
-  "lines": [
-    { "section": 0, "line": 0, "start": 4.1 },
-    { "section": 1, "line": 0, "start": 20.3 }
-  ],
-  "end": 92.5
-}
-```
-
-| Field | Type | Rule |
-|---|---|---|
-| `version` | `1` | |
-| `createdAt` | string | ISO 8601 date-time |
-| `lines` | array | One entry per timed line, in the order the song plays them |
-| `lines[].section` | integer | Index into `sections` |
-| `lines[].line` | integer | Index into that section's `lines` |
-| `lines[].start` | number | Seconds from the start of the recording, 0 or more |
-| `end` | number | Optional. Seconds from the start of the recording when the last line ends |
-
-`SongSyncSchema` in `src/lib/music/sync.ts` checks this shape. The store treats a file that fails it as no sync and logs a warning. The PUT route also rejects entries that point at lines the song doesn't have. When the player reads a sync, it skips entries for missing lines and starts that don't move forward in time, so a sync made before a re-import still loads.
-
 ## Example
 
 A trimmed version of `seed/songs/capo-study-no-1/song.json` with one riff played twice. It passes the schema.
