@@ -4,8 +4,8 @@ Guitar Tutor is a local web app for learning songs on acoustic guitar. You give 
 
 ## Screens
 
-- **Library** at `/` lists your songs as cards. You can search by title, artist or category, filter by category and difficulty, and switch between Acoustic and Electric. Electric is marked "coming later".
-- **Import** opens from the top bar. Paste a link or drop a file, watch the progress steps, then review what Claude found before it goes into the Library.
+- **Library** at `/` starts with a "Find a song" box that searches Ultimate Guitar, described in [Finding a song](#finding-a-song). Below it, the Library lists your songs as cards. You can search by title, artist or category, filter by category and difficulty, and switch between Acoustic and Electric. Electric is marked "coming later".
+- **Import** opens from the top bar. Use it for files and for links from other sites. Paste a link or drop a file, watch the progress steps, then review what Claude found before it goes into the Library.
 - **Song** at `/songs/<slug>` has three tabs. Play holds the fretboard, tab strip, transport and the synced lyric sheet. Lesson shows the generated lesson with a Regenerate button. Chords & map shows the chord shapes and the song's structure.
 - **Tutor sheet** opens from "Ask the tutor" on a song page. It answers questions about that song and draws chord diagrams, tab, fretboards, practice steps and tempo cards inline.
 
@@ -30,9 +30,19 @@ Open http://localhost:3200. On first run the app copies the demo song, "Capo Stu
 
 If Claude isn't signed in, the app shows a banner that tells you to run `claude login` or set `ANTHROPIC_API_KEY`.
 
+## Finding a song
+
+Type a song title into "Find a song" at the top of the Library. After a short pause the server searches Ultimate Guitar and shows the results grouped by song, for example "Paper Lanterns · The Made-Up Band". Each song lists its versions with the type, star rating and votes, and the key, capo or tuning when Ultimate Guitar gives them. Chord sheets are marked "Has lyrics".
+
+The most useful versions for practice come first: tabs with lyrics, then other tabs, then chords. Within each group the rating counts for more the more votes it has, so a 4.8-star tab with 400 votes ranks above a 4.9-star tab with 15. Guitar Pro and Official versions are listed last and marked "Needs an Ultimate Guitar account", because they can't be read without one.
+
+Click "Add to library" on a version. A side panel runs the same import as the Import dialog, with the same progress steps and review, so you don't copy links by hand. Songs you already have show "In library", matched by name or by the link they were imported from.
+
+Search reads Ultimate Guitar's public search page and keeps each result in memory for an hour. If you're offline or the site doesn't answer, the box says so and offers Try again. You can still import a link or a file from the Import dialog.
+
 ## How importing works
 
-1. You paste a link, or drop a file of up to 20 MB into the Import dialog: a PDF, a photo, a Guitar Pro file (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp7`) or a MusicXML file (`.xml`, `.musicxml`, `.mxl`).
+1. You pick a version under "Find a song", paste a link, or drop a file of up to 20 MB into the Import dialog: a PDF, a photo, a Guitar Pro file (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp7`) or a MusicXML file (`.xml`, `.musicxml`, `.mxl`).
 2. The server saves the input under `data/imports/<id>/` before doing anything else.
 3. The server reads the source. For an Ultimate Guitar link it fetches the page itself and pulls the tab text out of the page's embedded JSON. Other links go to Claude's WebFetch tool. PDFs and photos go to Claude's Read tool, limited to the import folder. The server parses Guitar Pro and MusicXML files itself with alphaTab, as described below.
 4. Claude builds the song and hands it to a `save_song` tool. The tool checks it against the song schema and sends back exact errors when something is wrong. Claude gets 3 attempts.

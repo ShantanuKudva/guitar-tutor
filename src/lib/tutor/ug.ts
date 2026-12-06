@@ -95,7 +95,8 @@ function findStoreAttr(html: string): string | null {
   return null;
 }
 
-function readStore(html: string): Json {
+/** Decodes the `.js-store` data-content JSON of any Ultimate Guitar page (tab or search). */
+export function readStore(html: string): Json {
   const raw = findStoreAttr(html);
   if (raw === null)
     throw new Error(

@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en" data-gt="rosewood" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find a song · Guitar Tutor mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="../_shared/themes.css">
+<style>
+/* Layout: the Library page with the "Find a song" box on top. A state switcher picks what the results area shows. The add flow opens in a side sheet. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{background:var(--background);color:var(--foreground)}
+body{margin:0;font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+h1{margin:0;font-family:var(--font-display);font-size:30px;letter-spacing:-.02em;line-height:1.1}
+h3{margin:0;font-family:var(--font-display);font-size:16px;letter-spacing:-.01em}
+p{margin:0}
+.sub{color:var(--muted-foreground);max-width:72ch}
+.mono{font-family:var(--font-mono);font-size:12px;color:var(--muted-foreground)}
+.label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-foreground)}
+
+/* atoms */
+.btn{height:32px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;border-radius:calc(var(--radius) - 2px);border:1px solid transparent;font-weight:500;font-size:13px;cursor:pointer;white-space:nowrap;background:transparent}
+.btn svg{width:15px;height:15px}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-outline{border-color:var(--border);background:var(--background)}
+.btn-ghost:hover{background:var(--muted)}
+.btn-lg{height:38px;padding:0 16px;font-size:14px}
+.seg{display:inline-flex;background:var(--muted);padding:3px;border-radius:var(--radius);gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:4px 10px;border-radius:calc(var(--radius) - 3px);color:var(--muted-foreground);font-weight:500;font-size:13px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--background);color:var(--foreground);box-shadow:0 1px 2px rgb(0 0 0 / .1)}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:500;padding:1px 8px;border-radius:calc(var(--radius) - 4px);background:var(--secondary);color:var(--secondary-foreground);white-space:nowrap}
+.badge svg{width:12px;height:12px}
+.badge.outline{background:transparent;border:1px solid var(--border)}
+.badge.ok{background:color-mix(in oklab,var(--primary) 14%,transparent);color:var(--primary)}
+.input{height:36px;width:100%;border:1px solid var(--border);border-radius:calc(var(--radius) - 2px);background:var(--background);padding:0 12px}
+
+/* mock chrome */
+.mockbar{border-bottom:1px dashed var(--border);background:var(--muted)}
+.mockbar .wrap{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;padding-block:12px}
+
+/* app top bar */
+.topbar{border-bottom:1px solid var(--border)}
+.topbar .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.logo{font-family:var(--font-display);font-weight:700;font-size:17px}
+.grow{flex:1}
+
+main{padding-block:32px 48px}
+
+/* Find a song */
+.find{display:grid;gap:8px;margin-bottom:22px}
+.find-box{position:relative;max-width:560px}
+.find-box svg{position:absolute;left:12px;top:50%;width:18px;height:18px;transform:translateY(-50%);color:var(--muted-foreground);pointer-events:none}
+.find-box input{height:44px;padding-left:40px;font-size:15px;border-radius:var(--radius)}
+.find-box .spin{left:auto;right:12px;animation:spin .9s linear infinite}
+.find .hint{font-size:12.5px;color:var(--muted-foreground)}
+
+.results{display:grid;gap:12px;margin-bottom:28px}
+.results-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
+.group{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);overflow:hidden}
+.group-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.group-head .who{color:var(--muted-foreground);font-weight:400;font-family:var(--font-sans);font-size:14px}
+.versions{list-style:none;margin:0;padding:0}
+.ver{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:center;padding:10px 14px}
+.ver + .ver{border-top:1px solid var(--border)}
+.ver .type{display:grid;gap:1px}
+.ver .type b{font-size:13px;font-weight:600}
+.ver .type small{font-size:11.5px;color:var(--muted-foreground)}
+.facts{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px;color:var(--muted-foreground)}
+.stars{display:inline-flex;gap:1px;color:oklch(.75 .15 75)}
+.stars svg{width:13px;height:13px}
+.stars .off{color:var(--border)}
+.facts .votes{font-family:var(--font-mono);font-size:12px}
+.ver.locked{background:color-mix(in oklab,var(--muted) 55%,transparent)}
+.ver.locked .type b{color:var(--muted-foreground)}
+.lock{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted-foreground)}
+.lock svg{width:13px;height:13px}
+.more{padding:8px 14px;border-top:1px solid var(--border)}
+@media (max-width:640px){.ver{grid-template-columns:1fr;gap:6px}.ver .act{justify-self:start}}
+
+/* empty / error states */
+.empty{border:1px dashed var(--border);border-radius:var(--radius);padding:28px 16px;display:grid;justify-items:center;gap:6px;text-align:center}
+.empty .ic{width:40px;height:40px;border-radius:10px;background:var(--muted);display:grid;place-items:center}
+.empty .ic svg{width:20px;height:20px}
+.empty b{font-family:var(--font-display);font-size:16px}
+.empty p{color:var(--muted-foreground);font-size:13px;max-width:44ch}
+.alert{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;border:1px solid oklch(.6 .19 27 / .5);background:color-mix(in oklab,oklch(.6 .19 27) 8%,var(--background));border-radius:var(--radius);padding:12px 14px;font-size:13px;max-width:640px}
+.alert svg{width:16px;height:16px;color:oklch(.6 .19 27);margin-top:2px}
+.alert b{display:block}
+.alert p{color:var(--muted-foreground)}
+.skel{height:14px;border-radius:6px;background:var(--muted);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.skel,.find-box .spin,.steps .run .ic{animation:none}}
+
+/* library below */
+.lib-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+.lib-tools .input{max-width:300px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.card{border:1px solid var(--border);border-radius:var(--radius);background:var(--card);padding:14px 16px;display:grid;gap:8px}
+.card h4{margin:0;font-family:var(--font-display);font-size:16px}
+.card .a{font-size:13px;color:var(--muted-foreground)}
+
+/* sheet */
+.scrim{position:fixed;inset:0;background:rgb(0 0 0 / .45);z-index:40}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(720px,100%);background:var(--background);border-left:1px solid var(--border);z-index:50;display:flex;flex-direction:column;box-shadow:-20px 0 40px -20px rgb(0 0 0 / .4)}
+.sheet header{padding:18px 20px 12px;border-bottom:1px solid var(--border);display:grid;gap:2px;position:relative}
+.sheet header h2{margin:0;font-family:var(--font-display);font-size:18px}
+.sheet header p{color:var(--muted-foreground);font-size:13px}
+.sheet header .x{position:absolute;right:12px;top:12px}
+.sheet .body{padding:18px 20px;overflow:auto;display:grid;gap:14px;align-content:start;flex:1}
+.sheet footer{padding:12px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.steps{display:grid;gap:8px;list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:start;font-size:13.5px}
+.steps .ic{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700}
+.steps .ok .ic{background:var(--primary);color:var(--primary-foreground)}
+.steps .run .ic{border:2px solid var(--primary);border-top-color:transparent;animation:spin .9s linear infinite}
+.steps .todo .ic{border:1.5px solid var(--border)}
+.steps .todo{color:var(--muted-foreground)}
+.steps small{display:block;color:var(--muted-foreground);font-size:12px}
+.progress{height:6px;border-radius:99px;background:var(--muted);overflow:hidden}
+.progress i{display:block;height:100%;background:var(--primary);border-radius:99px}
+.review{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.review{grid-template-columns:1fr}}
+.rv{border:1px solid var(--border);border-radius:var(--radius);padding:14px;display:grid;gap:10px;align-content:start}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv dt{color:var(--muted-foreground)} .kv dd{margin:0;font-weight:500}
+.flag{color:oklch(.6 .14 70);font-size:12px}
+.notes{border-left:3px solid var(--primary);background:var(--card);padding:10px 14px;border-radius:0 var(--radius) var(--radius) 0;font-size:13px;margin-top:28px;display:grid;gap:4px}
+.notes ul{margin:0;padding-left:18px;display:grid;gap:3px}
+</style>
+</head>
+<body>
+<div class="mockbar"><div class="wrap">
+  <div>
+    <div class="label">Guitar Tutor · screen mock</div>
+    <b>Library › Find a song</b>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <div class="seg" role="group" aria-label="State" id="stateSeg">
+      <button data-state="idle" aria-pressed="false">Empty box</button>
+      <button data-state="loading" aria-pressed="false">Searching</button>
+      <button data-state="results" aria-pressed="true">Results</button>
+      <button data-state="none" aria-pressed="false">No results</button>
+      <button data-state="offline" aria-pressed="false">Offline</button>
+      <button data-state="down" aria-pressed="false">Site unreachable</button>
+      <button data-state="progress" aria-pressed="false">Adding: progress</button>
+      <button data-state="review" aria-pressed="false">Adding: review</button>
+    </div>
+    <div class="seg" role="group" aria-label="Theme" id="themeSeg"><button data-theme="rosewood" aria-pressed="true">Rosewood</button><button data-theme="practice" aria-pressed="false">Practice</button><button data-theme="night" aria-pressed="false">Night</button></div>
+  </div>
+</div></div>
+
+<div class="topbar"><div class="wrap">
+  <span class="logo">Guitar Tutor</span><span class="grow"></span>
+  <button class="btn btn-primary btn-lg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Import song</button>
+</div></div>
+
+<main class="wrap">
+  <h1 style="margin-bottom:20px">Library</h1>
+
+  <section class="find" aria-label="Find a song">
+    <div class="find-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="input" id="q" type="search" placeholder="Find a song by title" value="paper lanterns" aria-label="Find a song">
+      <svg class="spin" id="spin" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>
+    </div>
+    <p class="hint">Searches Ultimate Guitar. Pick a version and Guitar Tutor imports it for you.</p>
+  </section>
+
+  <section class="results" id="results"></section>
+
+  <div class="lib-tools">
+    <div class="seg"><button aria-pressed="true">Acoustic</button><button aria-pressed="false">Electric · soon</button></div>
+    <input class="input" type="search" placeholder="Search songs, artists, techniques" aria-label="Search songs">
+  </div>
+  <div class="cards">
+    <div class="card"><h4>Capo Study No. 1</h4><div class="a">Guitar Tutor</div><div><span class="badge">Fingerpicking</span> <span class="mono">capo 1 · B♭m · 76 bpm</span></div></div>
+    <div class="card"><h4>Paper Lanterns</h4><div class="a">The Made-Up Band</div><div><span class="badge">Strumming</span> <span class="mono">capo 2 · G · 92 bpm</span></div></div>
+  </div>
+
+  <div class="notes">
+    <b>Behind the screen</b>
+    <ul>
+      <li>With the box empty there is no results area, only the hint line. Searching starts at two letters.</li>
+      <li>Typing waits 350 ms, then calls <code>GET /api/search?q=</code>. The server reads Ultimate Guitar's search page (its <code>.js-store</code> JSON), groups versions by song and ranks them. Results are cached for an hour.</li>
+      <li>Versions are ranked most practice-friendly first: tabs with lyrics, then tabs, then chords, each by rating weighted by votes. Guitar Pro and Official versions come last and can't be added.</li>
+      <li>"In library" means a saved song has the same slug as the result, or was imported from that exact link.</li>
+      <li>"Add to library" posts the link to <code>/api/import</code> and opens the same progress and review as the Import dialog, in a side sheet.</li>
+      <li>The library filter below still filters your saved songs only.</li>
+    </ul>
+  </div>
+</main>
+
+<div id="sheetWrap" hidden>
+  <div class="scrim"></div>
+  <aside class="sheet" role="dialog" aria-label="Add to library">
+    <header>
+      <h2 id="sheetTitle">Adding Paper Lanterns</h2>
+      <p id="sheetSub">Tab · ver 2 · ultimate-guitar.com</p>
+      <button class="btn btn-ghost x" aria-label="Close">✕</button>
+    </header>
+    <div class="body" id="sheetBody"></div>
+    <footer id="sheetFoot"></footer>
+  </aside>
+</div>
+
+<!-- Empty box: no results area at all, only the hint line under the box, so the Library stays where it was. -->
+<template id="t-idle"></template>
+
+<template id="t-loading">
+  <div class="results-head"><span class="label">Searching Ultimate Guitar…</span></div>
+  <div class="group" aria-busy="true">
+    <div class="group-head"><div class="skel" style="width:220px"></div></div>
+    <div class="ver"><div class="skel" style="width:70px"></div><div class="skel" style="width:60%"></div><div class="skel" style="width:110px"></div></div>
+    <div class="ver"><div class="skel" style="width:70px"></div><div class="skel" style="width:50%"></div><div class="skel" style="width:110px"></div></div>
+  </div>
+</template>
+
+<template id="t-results">
+  <div class="results-head">
+    <span class="label">From Ultimate Guitar · 2 songs</span>
+    <button class="btn btn-ghost">Clear search</button>
+  </div>
+
+  <article class="group">
+    <div class="group-head"><h3>Paper Lanterns <span class="who">· The Made-Up Band</span></h3></div>
+    <ul class="versions">
+      <li class="ver">
+        <div class="type"><b>Tab</b><small>ver 2</small></div>
+        <div class="facts">
+          <span class="stars" aria-label="4.9 out of 5"></span><span class="votes">4.9 · 1,204 votes</span>
+          <span>key G</span><span>capo 2</span><span class="badge ok">Has lyrics</span>
+        </div>
+        <div class="act"><button class="btn btn-primary">+ Add to library</button></div>
+      </li>
+      <li class="ver">
+        <div class="type"><b>Tab</b><small>ver 1</small></div>
+        <div class="facts"><span class="stars" aria-label="4.5 out of 5"></span><span class="votes">4.5 · 310 votes</span><span>Drop D</span></div>
+        <div class="act"><span class="badge ok">✓ In library</span></div>
+      </li>
+      <li class="ver">
+        <div class="type"><b>Chords</b><small>ver 1</small></div>
+        <div class="facts"><span class="stars" aria-label="4.8 out of 5"></span><span class="votes">4.8 · 2,950 votes</span><span>key G</span><span class="badge ok">Has lyrics</span></div>
+        <div class="act"><button class="btn btn-outline">+ Add to library</button></div>
+      </li>
+      <li class="ver locked">
+        <div class="type"><b>Guitar Pro</b><small>ver 1</small></div>
+        <div class="facts"><span class="stars" aria-label="4.6 out of 5"></span><span class="votes">4.6 · 160 votes</span></div>
+        <div class="act"><span class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Needs an Ultimate Guitar account</span></div>
+      </li>
+      <li class="ver locked">
+        <div class="type"><b>Official</b><small>Pro</small></div>
+        <div class="facts"><span class="stars" aria-label="4.9 out of 5"></span><span class="votes">4.9 · 1,300 votes</span></div>
+        <div class="act"><span class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Needs an Ultimate Guitar account</span></div>
+      </li>
+    </ul>
+    <div class="more"><button class="btn btn-ghost">Show 6 more versions</button></div>
+  </article>
+
+  <article class="group">
+    <div class="group-head"><h3>Paper Lanterns <span class="who">· Imaginary Duo</span></h3><span class="badge ok">✓ In library</span></div>
+    <ul class="versions">
+      <li class="ver">
+        <div class="type"><b>Chords</b><small>ver 1</small></div>
+        <div class="facts"><span class="stars" aria-label="4.2 out of 5"></span><span class="votes">4.2 · 12 votes</span><span>key Em</span></div>
+        <div class="act"><button class="btn btn-outline">+ Add to library</button></div>
+      </li>
+    </ul>
+  </article>
+</template>
+
+<template id="t-none">
+  <div class="empty">
+    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 8l6 6M14 8l-6 6"/></svg></div>
+    <b>No songs found</b>
+    <p>Ultimate Guitar has nothing called "paper lanterns" for guitar. Check the spelling, or try fewer words.</p>
+  </div>
+</template>
+
+<template id="t-offline">
+  <div class="alert">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2-1.5M12 20h.01"/></svg>
+    <div><b>You're offline.</b><p>Check your connection and try again.</p></div>
+    <button class="btn btn-outline">Try again</button>
+  </div>
+</template>
+
+<template id="t-down">
+  <div class="alert">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>
+    <div><b>Couldn't reach Ultimate Guitar.</b><p>The site didn't answer. Try again in a moment, or import a file instead.</p></div>
+    <button class="btn btn-outline">Try again</button>
+  </div>
+</template>
+
+<template id="s-progress">
+  <div class="progress"><i style="width:45%"></i></div>
+  <ol class="steps">
+    <li class="ok"><span class="ic">✓</span><span>Saved the link</span><span class="mono">0.0s</span></li>
+    <li class="ok"><span class="ic">✓</span><span>Read the tab<small>Paper Lanterns · The Made-Up Band · capo 2</small></span><span class="mono">0.8s</span></li>
+    <li class="run"><span class="ic"></span><span>Building the song</span><span></span></li>
+    <li class="todo"><span class="ic"></span><span>Writing the lesson</span><span></span></li>
+  </ol>
+</template>
+<template id="f-progress"><button class="btn btn-outline">Cancel import</button></template>
+
+<template id="s-review">
+  <p class="sub" style="font-size:13px">Anything Claude had to guess is flagged. Fix the details, then save it or throw it away.</p>
+  <div class="review">
+    <div class="rv">
+      <dl class="kv">
+        <dt>Title</dt><dd>Paper Lanterns</dd>
+        <dt>Artist</dt><dd>The Made-Up Band</dd>
+        <dt>Capo</dt><dd>2nd fret</dd>
+        <dt>Tempo</dt><dd>92 bpm <span class="flag">guessed</span></dd>
+        <dt>Source</dt><dd>ultimate-guitar.com</dd>
+      </dl>
+    </div>
+    <div class="rv">
+      <span class="label">Categories</span>
+      <div><span class="badge">Strumming</span> <span class="badge outline">Fingerpicking</span></div>
+      <span class="label">Difficulty</span><div>2 of 5</div>
+    </div>
+  </div>
+</template>
+<template id="f-review"><button class="btn btn-outline">Discard</button><button class="btn btn-primary">Save to library</button></template>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
+  try { root.dataset.mode = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch (e) {}
+  $("themeSeg").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; root.dataset.gt = b.dataset.theme; [...$("themeSeg").children].forEach((x) => x.setAttribute("aria-pressed", x === b)); };
+
+  const star = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.6 7 .7-5.3 4.8 1.6 7L12 17.5 5.7 21l1.6-7L2 9.3l7-.7z"/></svg>';
+  function fillStars(scope) {
+    scope.querySelectorAll(".stars").forEach((s) => {
+      const r = Math.round(parseFloat(s.getAttribute("aria-label")));
+      s.innerHTML = [1, 2, 3, 4, 5].map((i) => i <= r ? star : star.replace("<svg", '<svg class="off"')).join("");
+    });
+  }
+
+  function show(state) {
+    [...$("stateSeg").children].forEach((x) => x.setAttribute("aria-pressed", x.dataset.state === state));
+    const sheet = state === "progress" || state === "review";
+    const listState = sheet ? "results" : state;
+    $("q").value = listState === "idle" ? "" : "paper lanterns";
+    $("spin").hidden = listState !== "loading";
+    $("results").innerHTML = $("t-" + listState).innerHTML;
+    fillStars($("results"));
+    $("sheetWrap").hidden = !sheet;
+    if (sheet) {
+      $("sheetBody").innerHTML = $("s-" + state).innerHTML;
+      $("sheetFoot").innerHTML = $("f-" + state).innerHTML;
+      $("sheetTitle").textContent = state === "review" ? "Check what Claude found" : "Adding Paper Lanterns";
+    }
+  }
+  $("stateSeg").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.state); };
+  show("results");
+})();
+</script>
+</body>
+</html>

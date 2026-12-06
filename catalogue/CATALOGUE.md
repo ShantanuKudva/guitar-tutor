@@ -25,6 +25,7 @@ A screen marked 🚧 gets mocked and locked before anyone writes code for it.
 | Screen | Status | Mock | Notes |
 |---|---|---|---|
 | Flow: add a song, link to practice | 🚧 under review | [`pages/import-flow.html`](pages/import-flow.html) | 8 steps with who acts (You, Server, Claude), what happens behind each screen, an "Import fails" path, and the architecture |
+| Library › Find a song | 🚧 under review | [`pages/search.html`](pages/search.html) | Search box above the Library, results grouped by song with ranked version rows, "In library" and "needs an Ultimate Guitar account" states, the add flow in a side sheet (progress, then review), and the empty, searching, no results, offline and site unreachable states |
 | Song › Play | 🚧 under review | [`pages/play.html`](pages/play.html) | Theme switcher, full-neck strip, 1:1 fretboard window, tab cursor, transport with tap tempo, back-to-original tempo, sound modes, count-in, synced lyric sheet, tutor sheet |
 | Library | 🚧 not started | | Search, Acoustic/Electric, category chips, difficulty, song cards |
 | Song › Lesson | 🚧 not started | | |
