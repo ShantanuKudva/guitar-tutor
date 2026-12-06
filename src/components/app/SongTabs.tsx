@@ -53,12 +53,14 @@ export function SongTabs({ slug, song, lesson, tutor }: SongTabsProps) {
         ref={band}
         data-pinned={pinned || undefined}
         className={cn(
-          "border-border bg-background sticky top-[env(safe-area-inset-top,0px)] z-20 flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b motion-safe:transition-[padding]",
-          pinned ? "py-2" : "py-3",
+          // Same height pinned or not: a height change while pinning left a see-through gap above the stage
+          // and could flip the pin state back and forth. The background reaches the window edges.
+          "border-border bg-background sticky top-[env(safe-area-inset-top,0px)] z-20 flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b py-2.5",
+          "shadow-[0_0_0_100vmax_var(--background)] [clip-path:inset(0_-100vmax)]",
         )}
       >
         {pinned ? (
-          <span className="font-display min-w-0 shrink truncate text-base font-bold max-sm:basis-full">{song.meta.title}</span>
+          <span className="font-display min-w-0 shrink truncate text-base font-bold max-sm:hidden">{song.meta.title}</span>
         ) : null}
         <TabsList aria-label="Song views" className="shrink-0">
           <TabsTrigger value="play">Play</TabsTrigger>

@@ -2,11 +2,20 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { ImportDialog } from "@/components/app/ImportDialog";
 import { LibraryGrid } from "@/components/app/LibraryGrid";
+import { SongSearch, type LibraryRef } from "@/components/app/SongSearch";
 import { TopBar } from "@/components/app/TopBar";
+// Bento.Item is a static property, which the client boundary drops; server components import BentoItem.
+import { Bento, BentoItem } from "@/components/shared/bento";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ensureSeeded, listSongs } from "@/lib/song/store";
+import { brokenSongTitle } from "@/components/app/song-format";
+import { ensureSeeded, listSongs, listTrash } from "@/lib/song/store";
 
-export default function Home() {
+type HomeProps = {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+};
+
+// Not async: searchParams is awaited inside the Suspense boundary so the shell stays static.
+export default function Home({ searchParams }: HomeProps) {
   return (
     <>
       <TopBar importSlot={<ImportDialog />} />
@@ -15,7 +24,7 @@ export default function Home() {
           Library
         </h1>
         <Suspense fallback={<LibrarySkeleton />}>
-          <Library />
+          <Library searchParams={searchParams} />
         </Suspense>
       </main>
     </>
@@ -30,30 +39,75 @@ async function loadLibrary() {
   const entries = (await listSongs()).map(({ error, ...entry }) => {
     // The technical reason stays in the server log; the page only says the song can't be opened.
     // warn, not error: a damaged file is expected data, and Next's dev overlay counts errors logged during render as issues.
-    if (error) console.warn(`[library] ${entry.slug}/song.json can't be read:\n${error}`);
+    if (error)
+      console.warn(
+        `[library] ${entry.slug}/song.json can't be read:\n${error}`,
+      );
     return entry;
   });
   // Request time, so the server and client agree on which cards are "New".
   return { entries, now: Date.now() };
 }
 
-async function Library() {
-  const { entries, now } = await loadLibrary();
-  return <LibraryGrid entries={entries} now={now} />;
+/** ?deleted=<trashId>, set after deleting a song from its own page: the banner offers Undo. */
+async function justDeleted(searchParams: HomeProps["searchParams"]) {
+  const id = (await searchParams).deleted;
+  if (typeof id !== "string" || !id) return undefined;
+  const entry = (await listTrash()).find((t) => t.id === id);
+  if (!entry) return undefined;
+  return {
+    trashId: entry.id,
+    title: entry.title ?? brokenSongTitle(entry.slug),
+  };
+}
+
+async function Library({ searchParams }: HomeProps) {
+  const [{ entries, now }, deleted] = await Promise.all([
+    loadLibrary(),
+    justDeleted(searchParams),
+  ]);
+  // Search marks results "In library" by slug or by the link a song was imported from.
+  const library: LibraryRef[] = entries.map((e) => ({
+    slug: e.slug,
+    source: e.song?.meta.source ?? e.hint?.source,
+  }));
+  // One bento for the page: "Find a new song" adds songs, "Your songs" filters
+  // the ones already saved. Each is a full-width item so the two read as separate.
+  return (
+    <Bento className="gap-7">
+      <BentoItem>
+        <SongSearch library={library} />
+      </BentoItem>
+      <BentoItem>
+        <LibraryGrid entries={entries} now={now} deleted={deleted} />
+      </BentoItem>
+    </Bento>
+  );
 }
 
 function LibrarySkeleton() {
   return (
-    <div className="grid gap-4" aria-busy="true" aria-label="Loading songs">
-      <div className="flex gap-2.5">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-8 w-64" />
-      </div>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-[92px]" />
-        ))}
-      </div>
-    </div>
+    <Bento className="gap-7" aria-busy="true" aria-label="Loading songs">
+      <BentoItem>
+        <Skeleton className="h-[140px] w-full" />
+      </BentoItem>
+      <BentoItem className="grid gap-3">
+        <Skeleton className="h-6 w-40" />
+        <div className="flex gap-2.5">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-8 w-64" />
+        </div>
+        <Bento>
+          <BentoItem span={8} md={12}>
+            <Skeleton className="h-[200px]" />
+          </BentoItem>
+          {[0, 1].map((i) => (
+            <BentoItem key={i} span={4} md={6}>
+              <Skeleton className="h-[200px]" />
+            </BentoItem>
+          ))}
+        </Bento>
+      </BentoItem>
+    </Bento>
   );
 }

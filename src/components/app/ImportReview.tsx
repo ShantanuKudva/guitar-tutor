@@ -48,7 +48,8 @@ async function discardImport(jobId: string): Promise<void> {
     });
   } catch (e) {
     // Already gone is what we wanted.
-    if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return;
+    if (e instanceof HttpError && (e.status === 404 || e.status === 400))
+      return;
     throw e;
   }
 }
@@ -130,178 +131,190 @@ export function ImportReview({
   const sectionNames = sections.map((s) => s.name).join(", ");
 
   return (
-    <div className="grid gap-4 md:grid-cols-[1.2fr_1fr]">
-      <section
-        className="bg-card border-border grid content-start gap-3 rounded-(--radius) border p-4"
-        aria-label="What Claude found"
-      >
-        <div>
-          <h3 className="font-display text-lg leading-tight font-bold">
-            {meta.title}
-            {est("title")}
-          </h3>
-          <span className="text-muted-foreground font-mono text-xs">
-            {meta.artist}
-            {est("artist")}
-            {meta.source && ` · from ${sourceLabel(meta.source)}`}
-            {draft.track && ` · track ${draft.track}`}
-          </span>
-        </div>
-        <dl className="[&_dt]:text-muted-foreground grid grid-cols-[88px_1fr] gap-x-3 gap-y-2 text-sm">
-          <dt>Tuning</dt>
-          <dd>
-            {meta.tuning.join(" ")}
-            {isStandardTuning(meta.tuning) && " (standard)"}
-            {est("tuning")}
-          </dd>
-          <dt>Capo</dt>
-          <dd>
-            {meta.capo > 0
-              ? `${ordinal(meta.capo)} fret, sounds in ${meta.key}`
-              : `No capo, in ${meta.key}`}
-            {est("capo")}
-            {est("key")}
-          </dd>
-          <dt>Tempo</dt>
-          <dd>
-            {meta.bpm} bpm{est("bpm")}
-          </dd>
-          <dt>Chords</dt>
-          <dd className="flex flex-wrap gap-1">
-            {Object.keys(song.chords).map((c) => (
-              <Badge key={c} variant="secondary" className="font-mono">
-                {c}
-              </Badge>
-            ))}
-          </dd>
-          <dt>Riffs</dt>
-          <dd>{song.riffs.map((r) => r.name).join(" · ")}</dd>
-          <dt>Sections</dt>
-          <dd>
-            {sections.length} {sections.length === 1 ? "section" : "sections"}
-            {sectionNames && `: ${sectionNames}`}
-            {lyricLines > 0 && ` · lyrics on ${lyricLines} lines`}
-          </dd>
-          <dt>Dynamics</dt>
-          <dd>{dynamicsSummary(song)}</dd>
-        </dl>
-      </section>
+    <div className="@container">
+      <div className="grid gap-4 @3xl:grid-cols-[1.2fr_1fr]">
+        <section
+          className="bg-card border-border grid content-start gap-3 rounded-(--radius) border p-4"
+          aria-label="What Claude found"
+        >
+          <div>
+            <h3 className="font-display text-lg leading-tight font-bold">
+              {meta.title}
+              {est("title")}
+            </h3>
+            <span className="text-muted-foreground font-mono text-xs">
+              {meta.artist}
+              {est("artist")}
+              {meta.source && ` · from ${sourceLabel(meta.source)}`}
+              {draft.track && ` · track ${draft.track}`}
+            </span>
+          </div>
+          <dl className="[&_dt]:text-muted-foreground grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+            <dt>Tuning</dt>
+            <dd>
+              {meta.tuning.join(" ")}
+              {isStandardTuning(meta.tuning) && " (standard)"}
+              {est("tuning")}
+            </dd>
+            <dt>Capo</dt>
+            <dd>
+              {meta.capo > 0
+                ? `${ordinal(meta.capo)} fret, sounds in ${meta.key}`
+                : `No capo, in ${meta.key}`}
+              {est("capo")}
+              {est("key")}
+            </dd>
+            <dt>Tempo</dt>
+            <dd>
+              {meta.bpm} bpm{est("bpm")}
+            </dd>
+            <dt>Chords</dt>
+            <dd className="flex flex-wrap gap-1">
+              {Object.keys(song.chords).map((c) => (
+                <Badge key={c} variant="secondary" className="font-mono">
+                  {c}
+                </Badge>
+              ))}
+            </dd>
+            <dt>Riffs</dt>
+            <dd className="min-w-0">
+              <ul className="grid gap-0.5">
+                {song.riffs.map((r) => (
+                  <li key={r.id} className="break-words">
+                    {r.name}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+            <dt>Sections</dt>
+            <dd>
+              {sections.length} {sections.length === 1 ? "section" : "sections"}
+              {sectionNames && `: ${sectionNames}`}
+              {lyricLines > 0 && ` · lyrics on ${lyricLines} lines`}
+            </dd>
+            <dt>Dynamics</dt>
+            <dd>{dynamicsSummary(song)}</dd>
+          </dl>
+        </section>
 
-      <section className="grid content-start gap-4" aria-label="Your edits">
-        <div className="grid gap-1.5">
-          <span id="review-cats" className="text-sm font-medium">
-            Categories
-          </span>
-          <ToggleGroup
-            type="multiple"
-            variant="outline"
-            size="sm"
-            aria-labelledby="review-cats"
-            value={categories}
-            onValueChange={(v) => setCategories(v as Category[])}
-            className="flex-wrap"
-          >
-            {CATEGORIES.map((c) => (
-              <ToggleGroupItem
-                key={c}
-                value={c}
-                className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:border-primary rounded-full!"
-              >
-                {categoryLabel(c)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          {categories.length === 0 && (
-            <p className="text-destructive text-xs">
-              Pick at least one category.
-            </p>
+        <section className="grid content-start gap-4" aria-label="Your edits">
+          <div className="grid gap-1.5">
+            <span id="review-cats" className="text-sm font-medium">
+              Categories
+            </span>
+            <ToggleGroup
+              type="multiple"
+              variant="outline"
+              size="sm"
+              aria-labelledby="review-cats"
+              value={categories}
+              onValueChange={(v) => setCategories(v as Category[])}
+              className="flex-wrap"
+            >
+              {CATEGORIES.map((c) => (
+                <ToggleGroupItem
+                  key={c}
+                  value={c}
+                  className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:border-primary rounded-full!"
+                >
+                  {categoryLabel(c)}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {categories.length === 0 && (
+              <p className="text-destructive text-xs">
+                Pick at least one category.
+              </p>
+            )}
+          </div>
+
+          <div className="grid gap-1.5">
+            <span id="review-diff" className="text-sm font-medium">
+              Difficulty
+            </span>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              size="sm"
+              spacing={0}
+              aria-labelledby="review-diff"
+              value={String(difficulty)}
+              onValueChange={(v) => v && setDifficulty(Number(v))}
+            >
+              {[1, 2, 3, 4, 5].map((d) => (
+                <ToggleGroupItem
+                  key={d}
+                  value={String(d)}
+                  aria-label={`Difficulty ${d}`}
+                  className="w-9"
+                >
+                  {d}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
+
+          {warnings.map((w, i) => (
+            <Alert key={i}>
+              <TriangleAlert aria-hidden />
+              <AlertDescription className="text-foreground">
+                {w}
+              </AlertDescription>
+            </Alert>
+          ))}
+
+          {save.error && (
+            <ErrorAlert
+              title="Couldn't save the song"
+              message={save.error.message}
+              onRetry={
+                !(save.error instanceof HttpError) || save.error.retryable
+                  ? () => save.mutate()
+                  : undefined
+              }
+              retrying={busy}
+            />
           )}
-        </div>
+          {discard.error && (
+            <ErrorAlert
+              title="Couldn't discard the import"
+              message={discard.error.message}
+              onRetry={() => discard.mutate()}
+              retrying={busy}
+            />
+          )}
 
-        <div className="grid gap-1.5">
-          <span id="review-diff" className="text-sm font-medium">
-            Difficulty
-          </span>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            spacing={0}
-            aria-labelledby="review-diff"
-            value={String(difficulty)}
-            onValueChange={(v) => v && setDifficulty(Number(v))}
-          >
-            {[1, 2, 3, 4, 5].map((d) => (
-              <ToggleGroupItem
-                key={d}
-                value={String(d)}
-                aria-label={`Difficulty ${d}`}
-                className="w-9"
-              >
-                {d}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-
-        {warnings.map((w, i) => (
-          <Alert key={i}>
-            <TriangleAlert aria-hidden />
-            <AlertDescription className="text-foreground">{w}</AlertDescription>
-          </Alert>
-        ))}
-
-        {save.error && (
-          <ErrorAlert
-            title="Couldn't save the song"
-            message={save.error.message}
-            onRetry={
-              !(save.error instanceof HttpError) || save.error.retryable
-                ? () => save.mutate()
-                : undefined
-            }
-            retrying={busy}
-          />
-        )}
-        {discard.error && (
-          <ErrorAlert
-            title="Couldn't discard the import"
-            message={discard.error.message}
-            onRetry={() => discard.mutate()}
-            retrying={busy}
-          />
-        )}
-
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => discard.mutate()}
-            disabled={busy}
-          >
-            {discard.isPending && (
-              <Loader2
-                data-icon="inline-start"
-                className="animate-spin"
-                aria-hidden
-              />
-            )}
-            Discard
-          </Button>
-          <Button
-            onClick={() => save.mutate()}
-            disabled={busy || categories.length === 0}
-          >
-            {save.isPending && (
-              <Loader2
-                data-icon="inline-start"
-                className="animate-spin"
-                aria-hidden
-              />
-            )}
-            Save to Library
-          </Button>
-        </div>
-      </section>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => discard.mutate()}
+              disabled={busy}
+            >
+              {discard.isPending && (
+                <Loader2
+                  data-icon="inline-start"
+                  className="animate-spin"
+                  aria-hidden
+                />
+              )}
+              Discard
+            </Button>
+            <Button
+              onClick={() => save.mutate()}
+              disabled={busy || categories.length === 0}
+            >
+              {save.isPending && (
+                <Loader2
+                  data-icon="inline-start"
+                  className="animate-spin"
+                  aria-hidden
+                />
+              )}
+              Save to Library
+            </Button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

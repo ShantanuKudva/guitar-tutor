@@ -6,12 +6,13 @@ Guitar Tutor is one Next.js 16 App Router app. It runs on localhost for one pers
 
 The app has four parts, and data moves between them in one direction.
 
-**Browser pages.** The Library, the song page with its Play, Lesson and Chords & map tabs, the Import dialog and the tutor sheet. They render in the browser. The Web Audio engine in `src/lib/audio/` also runs here.
+**Browser pages.** The Library with its "Find a song" search, the song page with its Play, Lesson and Chords & map tabs, the Import dialog and the tutor sheet. They render in the browser. The Web Audio engine in `src/lib/audio/` also runs here.
 
 **Route handlers** in `src/app/api/`. They are the only code that reads or writes `data/` or calls Claude.
 
 | Route | What it does |
 |---|---|
+| `GET /api/search?q=` | Searches Ultimate Guitar by song title. Returns songs with ranked versions. See [Song search](#song-search). |
 | `POST /api/import` | Starts an import from a multipart form with `url` or `file`. Returns `{ id }`. |
 | `GET /api/import/[id]/events` | Streams import progress as server-sent events. |
 | `POST /api/import/[id]/save` | Saves the reviewed song. Returns `{ slug }`. |
@@ -27,6 +28,7 @@ Server components also read songs through `src/lib/song/store.ts` to render the 
 - `song/schema.ts` is the zod `SongSchema`. Everything that reads or writes a song goes through it. See [song-format.md](song-format.md).
 - `song/store.ts` reads and writes the folders under `data/`, copies the seed song on first run, and moves import folders.
 - `music/` parses tab into timed events and computes note names, fret windows, dynamics and the song timeline.
+- `search/` reads Ultimate Guitar search results. `ug-search.ts` parses and ranks them, `cache.ts` keeps them in memory for an hour, and `types.ts` holds the shapes the browser uses.
 - `tutor/` wraps the Claude Agent SDK. `agent.ts` runs a query and maps SDK messages to simple events. `ug.ts` extracts Ultimate Guitar pages. `jobs.ts` tracks imports in memory. `lesson.ts`, `guard.ts`, `prompts.ts` and `ui-tools.ts` hold the lesson writer, topic guard, prompts and display tools.
 
 **`data/`** holds every song and import. Git ignores it. The root is `GT_DATA_DIR` if set, otherwise `./data`.
@@ -45,6 +47,20 @@ data/
 Sync to recording is in development on the feature/auto-sync branch (see issue #1).
 
 On first run `ensureSeeded()` copies `seed/songs/*` into `data/songs/` and writes `.seeded`. A seed song you delete doesn't come back.
+
+## Song search
+
+The "Find a song" box at the top of the Library (`SongSearch`) waits 350 ms after you stop typing, then calls `GET /api/search?q=` once the text has at least two letters.
+
+1. **Fetch.** The route trims the query and checks the in-memory cache, keyed by the lowercased query and kept for an hour. On a miss it fetches `https://www.ultimate-guitar.com/search.php?search_type=title&value=<q>` with a browser user agent and a 10 second timeout.
+2. **Parse.** `parseUgSearch()` decodes the page's `.js-store` JSON with the same `readStore()` the tab reader uses. It reads the rows in `store.page.data.results`, the total in `results_count` and the page count in `pagination.total`. Only the first page is read.
+3. **Keep guitar versions.** A row's `type` decides its kind: `Tabs` is a tab, `Chords` is chords, `Pro` is Guitar Pro and `Official` is official. The parser drops bass, ukulele, power, video and drum versions, and rows with no `type`, which are adverts for Ultimate Guitar's app. From each row it keeps `id`, `tab_url`, `version`, `rating`, `votes`, `tonality_name` as the key, `difficulty` and `part`, plus `capo` and `tuning` if a row has them. It marks Guitar Pro, Official and any row whose `tab_access_type` isn't `public` as paywalled.
+4. **Lyrics.** The results don't say whether a tab has lyrics. Chord sheets are lyrics with chords above them, so chords count as having lyrics. A tab counts only if a `has_lyrics` field says so. Otherwise the flag stays unknown and the page shows nothing.
+5. **Group and rank.** The parser groups rows by artist and title and keeps Ultimate Guitar's order for the songs. Each song also gets the slug `slugify()` would give it. It sorts versions by tier first: tabs with lyrics, then tabs, then chords, then paywalled versions. Within a tier the order is a Bayesian average, `(rating × votes + 3 × 25) / (votes + 25)`, which weights the rating by its votes. Ties go to more votes, then the lower version number.
+
+The browser marks a song "In library" when a saved song has the same slug, and a version "In library" when a saved song was imported from the same link, ignoring `www.`, the query and a trailing slash. "Add to library" opens `ImportSheet`, which posts the version's link to `POST /api/import` and then shows `ImportRun`: the same progress, failure and review screens the Import dialog uses. Closing the sheet while an import runs or waits for review discards it.
+
+Errors use the usual `{ error, code }` shape. A query under two letters or over 100 characters gets `invalid_input` (400). If Ultimate Guitar can't be reached, returns an error status, or sends a page without readable results data, the route answers `upstream_failed` (502) and logs the cause. Those failures aren't cached. A page with no results returns an empty `songs` list, and the browser shows "No songs found". When the browser is offline, the box shows the offline message.
 
 ## Import pipeline
 
@@ -74,7 +90,7 @@ If a step fails, the import folder moves to `data/imports/failed/<id>/` with an 
 
 ```mermaid
 flowchart TD
-    A[Import dialog] -->|POST /api/import| B[Save input to data/imports/id/]
+    A[Import dialog or Find a song] -->|POST /api/import| B[Save input to data/imports/id/]
     B --> C{Source type}
     C -->|ultimate-guitar.com link| D[Server fetch + extractUltimateGuitar]
     C -->|other link| E[Claude reads it with WebFetch]
@@ -164,7 +180,7 @@ Every route is wrapped in `withApiErrors` from `src/lib/api/errors.ts`. Errors c
 | `not_found` | 404 | Unknown song or import |
 | `too_large` | 413 | An upload over 20 MB |
 | `rate_limited` | 429 | Claude is busy |
-| `upstream_failed` | 502 | Claude failed while writing a lesson |
+| `upstream_failed` | 502 | Claude failed while writing a lesson, or Ultimate Guitar search couldn't be reached or read |
 | `auth_required` | 503 | Claude isn't signed in |
 | `server_error` | 500 | Anything unexpected. The cause is logged on the server, never sent to the page |
 
